@@ -26,6 +26,11 @@ assistant-not-running = АССИСТЕНТ НЕ ЗАПУЩЕН
 assistant-offline-hint = Настроить его можно не запуская.
 btn-start = ЗАПУСТИТЬ
 btn-starting = ЗАПУСК...
+btn-mute = ВЫКЛ. МИКРОФОН
+btn-unmute = ВКЛ. МИКРОФОН
+btn-reload-commands = ОБНОВИТЬ КОМАНДЫ
+assistant-muted = Микрофон выключен
+commands-reloaded = Команды обновлены
 
 # STATUS
 status-disconnected = Отключен

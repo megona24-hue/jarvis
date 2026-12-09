@@ -33,6 +33,12 @@ pub enum IpcEvent {
 
     // request GUI to reveal/focus window
     RevealWindow,
+
+    // listening was muted or unmuted
+    MuteChanged { muted: bool },
+
+    // commands were reloaded from disk (count = number of commands)
+    CommandsReloaded { count: usize },
 }
 
 // Actions sent from GUI to jarvis-app

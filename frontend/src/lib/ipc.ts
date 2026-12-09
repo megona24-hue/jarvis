@@ -11,6 +11,8 @@ export const ipcConnected = writable(false)
 export const lastRecognizedText = writable("")
 export const lastExecutedCommand = writable("")
 export const lastError = writable("")
+export const isMuted = writable(false)
+export const lastReloadCount = writable<number | null>(null)
 
 // ### CONNECTION ###
 
@@ -41,10 +43,12 @@ export function connectIpc(port: number = 9712) {
         ipcConnected.set(true)
         jarvisState.set("idle")
         console.log("[IPC] connected")
+        // the app sends "mute_changed" right after connecting, which syncs isMuted
     }
 
     ws.onclose = () => {
         ipcConnected.set(false)
+        isMuted.set(false)
         console.log("[IPC] disconnected")
     }
 
@@ -129,6 +133,14 @@ function handleEvent(data: any) {
             // connection verified
             break
 
+        case "mute_changed":
+            isMuted.set(!!data.muted)
+            break
+
+        case "commands_reloaded":
+            lastReloadCount.set(typeof data.count === "number" ? data.count : null)
+            break
+
         case "reveal_window":
             // bring window to foreground
             revealWindow()
@@ -153,6 +165,14 @@ export function stopJarvisApp() {
 
 export function reloadCommands() {
     return sendAction("reload_commands")
+}
+
+export function setMuted(muted: boolean) {
+    return sendAction("set_muted", { muted })
+}
+
+export function toggleMuted() {
+    return setMuted(!get(isMuted))
 }
 
 export function sendIpcMessage(message: object): Promise<void> {

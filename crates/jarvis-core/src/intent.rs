@@ -40,6 +40,23 @@ pub async fn init(commands: &Vec<JCommandsList>) -> Result<(), String> {
     Ok(())
 }
 
+// rebuild the classifier's training data from a new commands list.
+// must be called after `init`; the backend itself can't be switched without a restart.
+pub async fn reload(commands: &[JCommandsList]) -> Result<(), String> {
+    match BACKEND.get().map(|s| s.as_str()) {
+        None => Err("Intent backend not initialized".into()),
+        Some("none") => Ok(()),
+        Some("intent-classifier") => {
+            info!("Reloading IntentClassifier training data.");
+            intentclassifier::reload(commands).await
+        }
+        Some(_) => {
+            info!("Reloading EmbeddingClassifier intent vectors.");
+            embeddingclassifier::reload(commands)
+        }
+    }
+}
+
 pub async fn classify(text: &str) -> Option<(String, f64)> {
     match BACKEND.get()?.as_str() {
         "none" => None,

@@ -13,6 +13,11 @@
         updateJarvisStats,
         enableIpc,
         disableIpc,
+        ipcConnected,
+        isMuted,
+        lastReloadCount,
+        toggleMuted,
+        reloadCommands,
         translate,
         translations
     } from "@/stores"
@@ -41,6 +46,32 @@
 
     onDestroy(() => {
         disableIpc()
+    })
+
+    let reloading = false
+    let reloadNotice = ""
+    let reloadNoticeTimer: ReturnType<typeof setTimeout> | null = null
+
+    function onReloadCommands() {
+        if (reloadCommands()) {
+            reloading = true
+            lastReloadCount.set(null)
+        }
+    }
+
+    // reload finished: show the new command count for a few seconds
+    $: if (reloading && $lastReloadCount !== null) {
+        reloading = false
+        reloadNotice = `${t('commands-reloaded')}: ${$lastReloadCount}`
+        if (reloadNoticeTimer) clearTimeout(reloadNoticeTimer)
+        reloadNoticeTimer = setTimeout(() => (reloadNotice = ""), 4000)
+    }
+
+    // don't leave the button stuck if the app went away mid-reload
+    $: if (!$ipcConnected) reloading = false
+
+    onDestroy(() => {
+        if (reloadNoticeTimer) clearTimeout(reloadNoticeTimer)
     })
 
     async function runAssistant() {
@@ -85,6 +116,33 @@
             </button>
         {/if}
     </div>
+
+    {#if processRunning}
+        <div class="assistant-controls">
+            <button
+                class="control-button"
+                class:active={$isMuted}
+                on:click={toggleMuted}
+                disabled={!$ipcConnected}
+            >
+                {$isMuted ? t('btn-unmute') : t('btn-mute')}
+            </button>
+            <button
+                class="control-button"
+                on:click={onReloadCommands}
+                disabled={!$ipcConnected || reloading}
+            >
+                {t('btn-reload-commands')}
+            </button>
+        </div>
+        <div class="assistant-controls-status">
+            {#if $isMuted}
+                <span class="muted-text">{t('assistant-muted')}</span>
+            {:else if reloadNotice}
+                <span>{reloadNotice}</span>
+            {/if}
+        </div>
+    {/if}
 
     <HDivider noMargin />
     <Stats />

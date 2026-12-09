@@ -26,6 +26,11 @@ assistant-not-running = ASSISTANT NOT RUNNING
 assistant-offline-hint = You can configure it without starting.
 btn-start = START
 btn-starting = STARTING...
+btn-mute = MUTE
+btn-unmute = UNMUTE
+btn-reload-commands = RELOAD COMMANDS
+assistant-muted = Microphone muted
+commands-reloaded = Commands reloaded
 
 # ### STATUS
 status-disconnected = Disconnected

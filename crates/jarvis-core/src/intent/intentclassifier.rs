@@ -19,10 +19,30 @@ const TRAINING_CACHE_FILE: &str = "intent_training.json";
 const COMMANDS_HASH_FILE: &str = "commands_hash.txt";
 
 pub async fn init(commands: &[JCommandsList]) -> Result<(), String> {
-    let current_hash = commands::commands_hash(&commands);
-    
     let model = models::intent_classifier::load(models::registry(), "intent-classifier").await?;
-    
+
+    load_training(&model, commands).await?;
+
+    MODEL.set(model).map_err(|_| "Model already set")?;
+
+    Ok(())
+}
+
+// drop the current training data and train again from the given commands
+pub async fn reload(commands: &[JCommandsList]) -> Result<(), String> {
+    let model = MODEL.get().ok_or("IntentClassifier not initialized")?;
+
+    // resets to the classifier's bootstrap data, same state as a fresh instance
+    model.classifier.clear_training_data().await
+        .map_err(|e| format!("Failed to clear training data: {}", e))?;
+
+    load_training(model, commands).await
+}
+
+// train from commands, or import cached training data if commands didn't change
+async fn load_training(model: &IntentClassifierModel, commands: &[JCommandsList]) -> Result<(), String> {
+    let current_hash = commands::commands_hash(commands);
+
     // check if we can use cached training data
     let config_dir = APP_CONFIG_DIR.get().ok_or("Config dir not set")?;
     let hash_path = config_dir.join(COMMANDS_HASH_FILE);
@@ -37,7 +57,7 @@ pub async fn init(commands: &[JCommandsList]) -> Result<(), String> {
     
     if should_retrain {
         info!("Training intent classifier with {} commands...", commands.len());
-        train_classifier(&model.classifier, &commands).await?;
+        train_classifier(&model.classifier, commands).await?;
         
         if let Ok(export) = model.classifier.export_training_data().await {
             let _ = fs::write(&cache_path, export);
@@ -51,9 +71,7 @@ pub async fn init(commands: &[JCommandsList]) -> Result<(), String> {
                 .map_err(|e| format!("Failed to import training data: {}", e))?;
         }
     }
-    
-    MODEL.set(model).map_err(|_| "Model already set")?;
-    
+
     Ok(())
 }
 

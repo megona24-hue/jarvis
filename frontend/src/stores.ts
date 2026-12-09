@@ -16,7 +16,11 @@ export {
     sendIpcMessage,
     sendTextCommand,
     stopJarvisApp,
-    reloadCommands
+    reloadCommands,
+    isMuted,
+    lastReloadCount,
+    setMuted,
+    toggleMuted
 } from "./lib/ipc"
 
 // re-export i18n
