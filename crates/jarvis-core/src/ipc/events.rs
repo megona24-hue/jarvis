@@ -39,6 +39,9 @@ pub enum IpcEvent {
 
     // commands were reloaded from disk (count = number of commands)
     CommandsReloaded { count: usize },
+
+    // reloading commands failed; the previous commands are still active
+    CommandsReloadFailed { message: String },
 }
 
 // Actions sent from GUI to jarvis-app

@@ -58,19 +58,18 @@ fn main_loop(requests_rx: Receiver<AppRequest>, rt: &tokio::runtime::Runtime) ->
             break;
         }
 
-        if let Ok(request) = requests_rx.try_recv() {
-            match request {
-                AppRequest::TextCommand(text) => process_text_command(&text, &rt),
-                AppRequest::ReloadCommands => reload_commands(&rt),
-            }
-            continue 'wake_word;
-        }
-
         // ### MUTE
+        // apply a pending mute/unmute before anything else, so a queued request
+        // (e.g. a slow reload) can't keep the mic open after the GUI shows muted
         if is_muted() {
             if mic_active {
                 // release the microphone and drop any half-heard speech
-                recorder::stop_recording().ok();
+                if recorder::stop_recording().is_err() {
+                    // keep mic_active set, so the next pass retries the stop
+                    error!("Cannot release microphone while muted, retrying.");
+                    std::thread::sleep(Duration::from_millis(200));
+                    continue 'wake_word;
+                }
                 mic_active = false;
                 vad_state = VadState::WaitingForVoice;
                 silence_frames = 0;
@@ -80,8 +79,6 @@ fn main_loop(requests_rx: Receiver<AppRequest>, rt: &tokio::runtime::Runtime) ->
                 audio_processing::reset();
                 info!("Microphone released (muted).");
             }
-            std::thread::sleep(Duration::from_millis(50));
-            continue 'wake_word;
         } else if !mic_active {
             match recorder::start_recording() {
                 Ok(_) => {
@@ -95,6 +92,20 @@ fn main_loop(requests_rx: Receiver<AppRequest>, rt: &tokio::runtime::Runtime) ->
                     continue 'wake_word;
                 }
             }
+        }
+
+        // ### GUI REQUESTS (text commands work while muted too)
+        if let Ok(request) = requests_rx.try_recv() {
+            match request {
+                AppRequest::TextCommand(text) => process_text_command(&text, &rt),
+                AppRequest::ReloadCommands => reload_commands(&rt),
+            }
+            continue 'wake_word;
+        }
+
+        if !mic_active {
+            std::thread::sleep(Duration::from_millis(50));
+            continue 'wake_word;
         }
 
         recorder::read_microphone(&mut frame_buffer);
@@ -389,15 +400,23 @@ fn execute_command(text: &str, rt: &tokio::runtime::Runtime) -> bool {
         return false;
     }
     
-    let cmd_result = if let Some((intent_id, confidence)) = 
-        rt.block_on(intent::classify(text)) 
-    {
-        info!("Intent recognized: {} (confidence: {:.2})", intent_id, confidence);
-        intent::get_command_by_intent(&commands_list, &intent_id)
-    } else {
-        info!("Intent not recognized, trying levenshtein fallback...");
-        commands::fetch_command(text, &commands_list)
+    let by_intent = match rt.block_on(intent::classify(text)) {
+        Some((intent_id, confidence)) => {
+            info!("Intent recognized: {} (confidence: {:.2})", intent_id, confidence);
+            let found = intent::get_command_by_intent(&commands_list, &intent_id);
+            if found.is_none() {
+                // e.g. a stale intent after a failed classifier reload
+                warn!("Intent '{}' has no matching command", intent_id);
+            }
+            found
+        }
+        None => None,
     };
+
+    let cmd_result = by_intent.or_else(|| {
+        info!("No command from intent, trying levenshtein fallback...");
+        commands::fetch_command(text, &commands_list)
+    });
     
     if let Some((cmd_path, cmd_config)) = cmd_result {
         info!("Command found: {:?}", cmd_path);
@@ -453,11 +472,12 @@ fn execute_command(text: &str, rt: &tokio::runtime::Runtime) -> bool {
 fn reload_commands(rt: &tokio::runtime::Runtime) {
     info!("Reloading commands...");
 
-    let cmds = match commands::parse_commands() {
+    // strict: one broken pack fails the reload instead of being silently dropped
+    let cmds = match commands::parse_commands_strict() {
         Ok(c) => c,
         Err(e) => {
             error!("Failed to reload commands, keeping current ones: {}", e);
-            ipc::send(IpcEvent::Error { message: format!("Failed to reload commands: {}", e) });
+            ipc::send(IpcEvent::CommandsReloadFailed { message: e });
             ipc::send(IpcEvent::Idle);
             return;
         }

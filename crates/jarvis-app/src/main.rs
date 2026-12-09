@@ -188,6 +188,10 @@ pub fn is_muted() -> bool {
 }
 
 pub fn set_muted(muted: bool) {
+    // hold a lock across update + notify, so concurrent callers can't publish out of order
+    static MUTE_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let _guard = MUTE_LOCK.lock();
+
     let was = jarvis_core::set_muted(muted);
     if was != muted {
         info!("Listening {}", if muted { "muted" } else { "unmuted" });

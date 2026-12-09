@@ -13,6 +13,7 @@ export const lastExecutedCommand = writable("")
 export const lastError = writable("")
 export const isMuted = writable(false)
 export const lastReloadCount = writable<number | null>(null)
+export const lastReloadError = writable<string | null>(null)
 
 // ### CONNECTION ###
 
@@ -139,6 +140,11 @@ function handleEvent(data: any) {
 
         case "commands_reloaded":
             lastReloadCount.set(typeof data.count === "number" ? data.count : null)
+            break
+
+        case "commands_reload_failed":
+            lastReloadError.set(data.message || "Unknown error")
+            lastError.set(data.message || "Unknown error")
             break
 
         case "reveal_window":

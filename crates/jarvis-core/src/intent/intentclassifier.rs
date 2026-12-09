@@ -55,7 +55,24 @@ async fn load_training(model: &IntentClassifierModel, commands: &[JCommandsList]
         true
     };
     
-    if should_retrain {
+    // use the cache when it's valid and readable; otherwise retrain
+    let cached = if should_retrain {
+        None
+    } else {
+        match fs::read_to_string(&cache_path) {
+            Ok(data) => Some(data),
+            Err(e) => {
+                warn!("Cannot read cached training data ({}), retraining.", e);
+                None
+            }
+        }
+    };
+
+    if let Some(data) = cached {
+        info!("Loading cached training data...");
+        model.classifier.import_training_data(&data).await
+            .map_err(|e| format!("Failed to import training data: {}", e))?;
+    } else {
         info!("Training intent classifier with {} commands...", commands.len());
         train_classifier(&model.classifier, commands).await?;
         
@@ -63,12 +80,6 @@ async fn load_training(model: &IntentClassifierModel, commands: &[JCommandsList]
             let _ = fs::write(&cache_path, export);
             let _ = fs::write(&hash_path, &current_hash);
             info!("Training data cached.");
-        }
-    } else {
-        info!("Loading cached training data...");
-        if let Ok(data) = fs::read_to_string(&cache_path) {
-            model.classifier.import_training_data(&data).await
-                .map_err(|e| format!("Failed to import training data: {}", e))?;
         }
     }
 

@@ -190,7 +190,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             "reload" => {
-                match commands::parse_commands() {
+                match commands::parse_commands_strict() {
                     Ok(cmds) => {
                         if let Err(e) = intent::reload(&cmds).await {
                             println!("  Warning: intent classifier reload failed: {}", e);

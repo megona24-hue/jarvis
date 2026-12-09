@@ -16,6 +16,7 @@
         ipcConnected,
         isMuted,
         lastReloadCount,
+        lastReloadError,
         toggleMuted,
         reloadCommands,
         translate,
@@ -56,15 +57,26 @@
         if (reloadCommands()) {
             reloading = true
             lastReloadCount.set(null)
+            lastReloadError.set(null)
         }
+    }
+
+    function showReloadNotice(text: string) {
+        reloadNotice = text
+        if (reloadNoticeTimer) clearTimeout(reloadNoticeTimer)
+        reloadNoticeTimer = setTimeout(() => (reloadNotice = ""), 6000)
     }
 
     // reload finished: show the new command count for a few seconds
     $: if (reloading && $lastReloadCount !== null) {
         reloading = false
-        reloadNotice = `${t('commands-reloaded')}: ${$lastReloadCount}`
-        if (reloadNoticeTimer) clearTimeout(reloadNoticeTimer)
-        reloadNoticeTimer = setTimeout(() => (reloadNotice = ""), 4000)
+        showReloadNotice(`${t('commands-reloaded')}: ${$lastReloadCount}`)
+    }
+
+    // reload failed: re-enable the button and show why (old commands stay active)
+    $: if (reloading && $lastReloadError !== null) {
+        reloading = false
+        showReloadNotice(`${t('commands-reload-failed')}: ${$lastReloadError}`)
     }
 
     // don't leave the button stuck if the app went away mid-reload
@@ -139,7 +151,7 @@
             {#if $isMuted}
                 <span class="muted-text">{t('assistant-muted')}</span>
             {:else if reloadNotice}
-                <span>{reloadNotice}</span>
+                <span class:error-text={$lastReloadError !== null}>{reloadNotice}</span>
             {/if}
         </div>
     {/if}

@@ -14,7 +14,18 @@ use crate::{config, i18n, APP_DIR};
 #[cfg(feature = "lua")]
 use crate::lua::{self, SandboxLevel, CommandContext};
 
+// lenient: skips packs that fail to read or parse (used on startup)
 pub fn parse_commands() -> Result<Vec<JCommandsList>, String> {
+    parse_commands_impl(false)
+}
+
+// strict: any pack that fails to read or parse fails the whole call.
+// used on reload, so a typo in one pack can't silently drop it from the running list.
+pub fn parse_commands_strict() -> Result<Vec<JCommandsList>, String> {
+    parse_commands_impl(true)
+}
+
+fn parse_commands_impl(strict: bool) -> Result<Vec<JCommandsList>, String> {
     let mut commands: Vec<JCommandsList> = Vec::new();
 
     let commands_path = APP_DIR.join(config::COMMANDS_PATH);
@@ -32,7 +43,11 @@ pub fn parse_commands() -> Result<Vec<JCommandsList>, String> {
         let content = match fs::read_to_string(&toml_file) {
             Ok(c) => c,
             Err(e) => {
-                warn!("Failed to read {}: {}", toml_file.display(), e);
+                let msg = format!("Failed to read {}: {}", toml_file.display(), e);
+                if strict {
+                    return Err(msg);
+                }
+                warn!("{}", msg);
                 continue;
             }
         };
@@ -40,7 +55,11 @@ pub fn parse_commands() -> Result<Vec<JCommandsList>, String> {
         let file: JCommandsList = match toml::from_str(&content) {
             Ok(f) => f,
             Err(e) => {
-                warn!("Failed to parse {}: {}", toml_file.display(), e);
+                let msg = format!("Failed to parse {}: {}", toml_file.display(), e);
+                if strict {
+                    return Err(msg);
+                }
+                warn!("{}", msg);
                 continue;
             }
         };

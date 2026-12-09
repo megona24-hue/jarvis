@@ -31,6 +31,7 @@ btn-unmute = УВІМК. МІКРОФОН
 btn-reload-commands = ОНОВИТИ КОМАНДИ
 assistant-muted = Мікрофон вимкнено
 commands-reloaded = Команди оновлено
+commands-reload-failed = Не вдалося оновити, залишено попередні команди
 
 # ### STATUS
 status-disconnected = Відключено

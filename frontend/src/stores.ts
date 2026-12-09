@@ -19,6 +19,7 @@ export {
     reloadCommands,
     isMuted,
     lastReloadCount,
+    lastReloadError,
     setMuted,
     toggleMuted
 } from "./lib/ipc"

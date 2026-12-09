@@ -31,6 +31,7 @@ btn-unmute = UNMUTE
 btn-reload-commands = RELOAD COMMANDS
 assistant-muted = Microphone muted
 commands-reloaded = Commands reloaded
+commands-reload-failed = Reload failed, previous commands kept
 
 # ### STATUS
 status-disconnected = Disconnected
