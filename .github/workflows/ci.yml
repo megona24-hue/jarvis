@@ -84,20 +84,18 @@ jobs:
           mkdir -p target/debug/build/examples target/debug/build/deps
           echo "$GITHUB_WORKSPACE\\target\\debug\\build" >> "$GITHUB_PATH"
       - run: cargo build --workspace
-      # TEMPORARY diagnostics for the Windows-only Lua test crash: run the
-      # jarvis-core test exe under cdb to get a native stack, for both the
-      # full feature set and lua_only. Remove once the crash is fixed.
-      - name: Debug Lua test crash under cdb
-        shell: bash
+      # TEMPORARY diagnostics for the Windows-only Lua test crash. The last
+      # run showed the full-feature test exe failing at load with c0000139
+      # after picking up Git's MinGW libstdc++/libgcc/libwinpthread instead
+      # of the ones bundled for libvosk. Check which DLLs load from pwsh
+      # (the shell the real test step uses) and get a stack if it crashes.
+      - name: Debug Lua test crash under cdb (pwsh)
+        shell: pwsh
         continue-on-error: true
         run: |
-          CDB="/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe"
-          for feats in "" "--no-default-features --features lua_only"; do
-            echo "::group::cdb jarvis-core tests (features: ${feats:-default})"
-            exe=$(cargo test -p jarvis-core --lib $feats --no-run --message-format=json 2>/dev/null \
-              | grep -o '"executable":"[^"]*"' | tail -1 | sed 's/"executable":"//;s/"$//;s/\\\\/\\/g')
-            echo "exe: $exe"
-            "$CDB" -g -G -lines -c ".symfix+ ;.reload; .ecxr; kn 60; r; q" "$exe" test_minimal_sandbox --test-threads=1 --nocapture || true
-            echo "::endgroup::"
-          done
+          $cdb = "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
+          $exe = (cargo test -p jarvis-core --lib --no-run --message-format=json 2>$null | Select-String '"executable":"([^"]+)"' | Select-Object -Last 1).Matches[0].Groups[1].Value -replace '\\\\','\'
+          "exe: $exe"
+          Get-Command libstdc++-6.dll, libgcc_s_seh-1.dll, libwinpthread-1.dll -All -ErrorAction SilentlyContinue | Format-Table Source
+          & $cdb -G -c "sxe -c `"kn 60;r;q`" av; sxe -c `"kn 60;q`" c0000139; g" $exe test_minimal_sandbox --test-threads=1 --nocapture
       - run: cargo test --workspace
