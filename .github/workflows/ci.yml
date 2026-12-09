@@ -84,21 +84,4 @@ jobs:
           mkdir -p target/debug/build/examples target/debug/build/deps
           echo "$GITHUB_WORKSPACE\\target\\debug\\build" >> "$GITHUB_PATH"
       - run: cargo build --workspace
-      # TEMPORARY diagnostics for the Windows-only Lua test crash: show
-      # which DLL the test exe imports WaitOnAddress from, and which static
-      # libs ask the linker for vertdll.lib. Remove once confirmed.
-      - name: Inspect test exe imports
-        shell: pwsh
-        continue-on-error: true
-        run: |
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1 -ExpandProperty FullName
-          $exe = (cargo test -p jarvis-core --lib --no-run --message-format=json 2>$null | Select-String '"executable":"([^"]+)"' | Select-Object -Last 1).Matches[0].Groups[1].Value -replace '\\\\','\'
-          "exe: $exe"
-          & $dumpbin /dependents $exe
-          & $dumpbin /imports $exe | Select-String -Context 0,12 'vertdll|WaitOnAddress'
-          Get-ChildItem -Recurse -Filter *.lib target\debug\build, $env:LOCALAPPDATA\ort.pyke.io -ErrorAction SilentlyContinue | ForEach-Object {
-            $d = & $dumpbin /directives $_.FullName 2>$null | Select-String -Pattern 'vertdll'
-            if ($d) { "== $($_.FullName)"; $d | Select-Object -First 3 }
-          }
       - run: cargo test --workspace
