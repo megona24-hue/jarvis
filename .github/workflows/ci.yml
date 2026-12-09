@@ -84,18 +84,21 @@ jobs:
           mkdir -p target/debug/build/examples target/debug/build/deps
           echo "$GITHUB_WORKSPACE\\target\\debug\\build" >> "$GITHUB_PATH"
       - run: cargo build --workspace
-      # TEMPORARY diagnostics for the Windows-only Lua test crash. The last
-      # run showed the full-feature test exe failing at load with c0000139
-      # after picking up Git's MinGW libstdc++/libgcc/libwinpthread instead
-      # of the ones bundled for libvosk. Check which DLLs load from pwsh
-      # (the shell the real test step uses) and get a stack if it crashes.
-      - name: Debug Lua test crash under cdb (pwsh)
+      # TEMPORARY diagnostics for the Windows-only Lua test crash: show
+      # which DLL the test exe imports WaitOnAddress from, and which static
+      # libs ask the linker for vertdll.lib. Remove once confirmed.
+      - name: Inspect test exe imports
         shell: pwsh
         continue-on-error: true
         run: |
-          $cdb = "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1 -ExpandProperty FullName
           $exe = (cargo test -p jarvis-core --lib --no-run --message-format=json 2>$null | Select-String '"executable":"([^"]+)"' | Select-Object -Last 1).Matches[0].Groups[1].Value -replace '\\\\','\'
           "exe: $exe"
-          Get-Command libstdc++-6.dll, libgcc_s_seh-1.dll, libwinpthread-1.dll -All -ErrorAction SilentlyContinue | Format-Table Source
-          & $cdb -G -c "sxe -c `"kn 60;r;q`" av; sxe -c `"kn 60;q`" c0000139; g" $exe test_minimal_sandbox --test-threads=1 --nocapture
+          & $dumpbin /dependents $exe
+          & $dumpbin /imports $exe | Select-String -Context 0,12 'vertdll|WaitOnAddress'
+          Get-ChildItem -Recurse -Filter *.lib target\debug\build, $env:LOCALAPPDATA\ort.pyke.io -ErrorAction SilentlyContinue | ForEach-Object {
+            $d = & $dumpbin /directives $_.FullName 2>$null | Select-String -Pattern 'vertdll'
+            if ($d) { "== $($_.FullName)"; $d | Select-Object -First 3 }
+          }
       - run: cargo test --workspace

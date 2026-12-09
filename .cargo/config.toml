@@ -1,0 +1,6 @@
+# On Windows, keep the linker from resolving Win32 imports such as
+# WaitOnAddress against vertdll.lib (the VBS-enclave runtime). A static
+# library in the dependency tree pulls it in as a default lib, and calls that
+# bind to vertdll.dll crash with an access violation outside an enclave.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "link-arg=/NODEFAULTLIB:vertdll.lib"]
