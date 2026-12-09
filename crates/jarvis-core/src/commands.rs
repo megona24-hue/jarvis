@@ -32,12 +32,33 @@ fn parse_commands_impl(strict: bool) -> Result<Vec<JCommandsList>, String> {
     let cmd_dirs = fs::read_dir(&commands_path)
         .map_err(|e| format!("Error reading commands directory {:?}: {}", commands_path, e))?;
 
-    for entry in cmd_dirs.flatten() {
+    for entry in cmd_dirs {
+        let entry = match entry {
+            Ok(e) => e,
+            Err(e) => {
+                let msg = format!("Error reading an entry in {:?}: {}", commands_path, e);
+                if strict {
+                    return Err(msg);
+                }
+                warn!("{}", msg);
+                continue;
+            }
+        };
         let cmd_path = entry.path();
         let toml_file = cmd_path.join("command.toml");
         
-        if !toml_file.exists() {
-            continue;
+        // a folder without command.toml is not a pack; an I/O error checking for it is a failure
+        match toml_file.try_exists() {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(e) => {
+                let msg = format!("Cannot check {}: {}", toml_file.display(), e);
+                if strict {
+                    return Err(msg);
+                }
+                warn!("{}", msg);
+                continue;
+            }
         }
         
         let content = match fs::read_to_string(&toml_file) {
