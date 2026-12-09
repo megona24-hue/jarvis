@@ -64,20 +64,20 @@ fn main_loop(requests_rx: Receiver<AppRequest>, rt: &tokio::runtime::Runtime) ->
         if is_muted() {
             if mic_active {
                 // release the microphone and drop any half-heard speech
-                if recorder::stop_recording().is_err() {
-                    // keep mic_active set, so the next pass retries the stop
+                if recorder::stop_recording().is_ok() {
+                    mic_active = false;
+                    vad_state = VadState::WaitingForVoice;
+                    silence_frames = 0;
+                    audio_buffer.clear();
+                    stt::reset_wake_recognizer();
+                    stt::reset_speech_recognizer();
+                    audio_processing::reset();
+                    info!("Microphone released (muted).");
+                } else {
+                    // keep mic_active set, so the next pass retries the stop;
+                    // GUI requests below are still served meanwhile
                     error!("Cannot release microphone while muted, retrying.");
-                    std::thread::sleep(Duration::from_millis(200));
-                    continue 'wake_word;
                 }
-                mic_active = false;
-                vad_state = VadState::WaitingForVoice;
-                silence_frames = 0;
-                audio_buffer.clear();
-                stt::reset_wake_recognizer();
-                stt::reset_speech_recognizer();
-                audio_processing::reset();
-                info!("Microphone released (muted).");
             }
         } else if !mic_active {
             match recorder::start_recording() {
@@ -103,7 +103,8 @@ fn main_loop(requests_rx: Receiver<AppRequest>, rt: &tokio::runtime::Runtime) ->
             continue 'wake_word;
         }
 
-        if !mic_active {
+        // muted (or mic not resumed): don't read or process any audio
+        if is_muted() || !mic_active {
             std::thread::sleep(Duration::from_millis(50));
             continue 'wake_word;
         }
@@ -484,9 +485,10 @@ fn reload_commands(rt: &tokio::runtime::Runtime) {
     };
 
     if let Err(e) = rt.block_on(intent::reload(&cmds)) {
-        // keep going: the levenshtein fallback still works with the new list
-        error!("Intent classifier reload failed: {}", e);
-        ipc::send(IpcEvent::Error { message: format!("Intent classifier reload failed: {}", e) });
+        // classification is now off until a reload succeeds (see intent::reload),
+        // so the fuzzy fallback handles the new list on its own
+        error!("Intent classifier reload failed, using fuzzy matching only: {}", e);
+        ipc::send(IpcEvent::Error { message: format!("Intent classifier reload failed, using fuzzy matching only: {}", e) });
     }
 
     let count: usize = cmds.iter().map(|c| c.commands.len()).sum();

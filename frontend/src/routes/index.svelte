@@ -149,9 +149,10 @@
         </div>
         <div class="assistant-controls-status">
             {#if $isMuted}
-                <span class="muted-text">{t('assistant-muted')}</span>
-            {:else if reloadNotice}
-                <span class:error-text={$lastReloadError !== null}>{reloadNotice}</span>
+                <div class="muted-text">{t('assistant-muted')}</div>
+            {/if}
+            {#if reloadNotice}
+                <div class:error-text={$lastReloadError !== null}>{reloadNotice}</div>
             {/if}
         </div>
     {/if}

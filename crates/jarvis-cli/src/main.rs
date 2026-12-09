@@ -193,7 +193,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 match commands::parse_commands_strict() {
                     Ok(cmds) => {
                         if let Err(e) = intent::reload(&cmds).await {
-                            println!("  Warning: intent classifier reload failed: {}", e);
+                            println!("  Warning: intent classifier reload failed, using fuzzy matching only: {}", e);
                         }
                         println!("  Reloaded {} command groups", cmds.len());
                         jarvis_core::set_commands_list(cmds);
