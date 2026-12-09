@@ -84,4 +84,4 @@ jobs:
           mkdir -p target/debug/build/examples target/debug/build/deps
           echo "$GITHUB_WORKSPACE\\target\\debug\\build" >> "$GITHUB_PATH"
       - run: cargo build --workspace
-      - run: cargo test --workspace
+      - run: cargo test --workspace -- --test-threads=1 --nocapture
