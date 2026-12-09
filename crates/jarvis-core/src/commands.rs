@@ -45,6 +45,13 @@ fn parse_commands_impl(strict: bool) -> Result<Vec<JCommandsList>, String> {
             }
         };
         let cmd_path = entry.path();
+
+        // packs are folders; skip loose files (e.g. notes.txt) instead of
+        // probing "notes.txt/command.toml", which errors on some platforms
+        if !cmd_path.is_dir() {
+            continue;
+        }
+
         let toml_file = cmd_path.join("command.toml");
         
         // a folder without command.toml is not a pack; an I/O error checking for it is a failure

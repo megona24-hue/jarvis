@@ -19,6 +19,7 @@
         lastReloadError,
         toggleMuted,
         reloadCommands,
+        lastError,
         translate,
         translations
     } from "@/stores"
@@ -53,6 +54,29 @@
     let reloadNotice = ""
     let reloadNoticeTimer: ReturnType<typeof setTimeout> | null = null
 
+    // errors that come back right after a mute/unmute (e.g. the mic can't be resumed)
+    let muteToggled = false
+    let muteToggleTimer: ReturnType<typeof setTimeout> | null = null
+
+    let muteError = ""
+
+    function onToggleMuted() {
+        lastError.set("")
+        muteError = ""
+        if (toggleMuted()) {
+            muteToggled = true
+            if (muteToggleTimer) clearTimeout(muteToggleTimer)
+            // only errors arriving shortly after the click belong to it
+            muteToggleTimer = setTimeout(() => (muteToggled = false), 3000)
+        }
+    }
+
+    // keep it on screen until the next mute/unmute click
+    $: if (muteToggled && $lastError) {
+        muteError = $lastError
+        muteToggled = false
+    }
+
     function onReloadCommands() {
         if (reloadCommands()) {
             reloading = true
@@ -84,6 +108,7 @@
 
     onDestroy(() => {
         if (reloadNoticeTimer) clearTimeout(reloadNoticeTimer)
+        if (muteToggleTimer) clearTimeout(muteToggleTimer)
     })
 
     async function runAssistant() {
@@ -134,7 +159,7 @@
             <button
                 class="control-button"
                 class:active={$isMuted}
-                on:click={toggleMuted}
+                on:click={onToggleMuted}
                 disabled={!$ipcConnected}
             >
                 {$isMuted ? t('btn-unmute') : t('btn-mute')}
@@ -150,6 +175,9 @@
         <div class="assistant-controls-status">
             {#if $isMuted}
                 <div class="muted-text">{t('assistant-muted')}</div>
+            {/if}
+            {#if muteError}
+                <div class="error-text">{muteError}</div>
             {/if}
             {#if reloadNotice}
                 <div class:error-text={$lastReloadError !== null}>{reloadNotice}</div>

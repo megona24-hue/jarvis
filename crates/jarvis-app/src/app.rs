@@ -58,20 +58,26 @@ fn main_loop(requests_rx: Receiver<AppRequest>, rt: &tokio::runtime::Runtime) ->
             break;
         }
 
+        // drop any half-heard speech, so nothing from before a pause is processed later
+        macro_rules! discard_partial_audio {
+            () => {
+                vad_state = VadState::WaitingForVoice;
+                silence_frames = 0;
+                audio_buffer.clear();
+                stt::reset_wake_recognizer();
+                stt::reset_speech_recognizer();
+                audio_processing::reset();
+            };
+        }
+
         // ### MUTE
         // apply a pending mute/unmute before anything else, so a queued request
         // (e.g. a slow reload) can't keep the mic open after the GUI shows muted
         if is_muted() {
             if mic_active {
-                // release the microphone and drop any half-heard speech
+                discard_partial_audio!();
                 if recorder::stop_recording().is_ok() {
                     mic_active = false;
-                    vad_state = VadState::WaitingForVoice;
-                    silence_frames = 0;
-                    audio_buffer.clear();
-                    stt::reset_wake_recognizer();
-                    stt::reset_speech_recognizer();
-                    audio_processing::reset();
                     info!("Microphone released (muted).");
                 } else {
                     // keep mic_active set, so the next pass retries the stop;
@@ -83,7 +89,7 @@ fn main_loop(requests_rx: Receiver<AppRequest>, rt: &tokio::runtime::Runtime) ->
             match recorder::start_recording() {
                 Ok(_) => {
                     mic_active = true;
-                    info!("Microphone resumed (unmuted).");
+                    info!("Microphone resumed.");
                 }
                 Err(_) => {
                     error!("Cannot resume recording after unmute.");
@@ -98,7 +104,18 @@ fn main_loop(requests_rx: Receiver<AppRequest>, rt: &tokio::runtime::Runtime) ->
         if let Ok(request) = requests_rx.try_recv() {
             match request {
                 AppRequest::TextCommand(text) => process_text_command(&text, &rt),
-                AppRequest::ReloadCommands => reload_commands(&rt),
+                AppRequest::ReloadCommands => {
+                    // a reload can take a while and blocks this loop, so a mute
+                    // pressed meanwhile couldn't release the mic: release it up front.
+                    // the unmute branch above restarts it afterwards if not muted.
+                    if mic_active {
+                        discard_partial_audio!();
+                        if recorder::stop_recording().is_ok() {
+                            mic_active = false;
+                        }
+                    }
+                    reload_commands(&rt);
+                }
             }
             continue 'wake_word;
         }
