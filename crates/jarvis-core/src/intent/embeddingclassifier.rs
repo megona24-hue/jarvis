@@ -3,14 +3,15 @@ use std::sync::Arc;
 use std::fs;
 
 use once_cell::sync::OnceCell;
+use parking_lot::RwLock;
 
 use crate::commands::JCommandsList;
 use crate::i18n;
 use crate::APP_CONFIG_DIR;
 use crate::models::embedding::EmbeddingModel;
 
-// no outer Mutex needed - state is immutable after init.
 // the embedding model has its own internal Mutex.
+// intent vectors sit behind a RwLock so they can be rebuilt on commands reload.
 static CLASSIFIER: OnceCell<EmbeddingClassifierState> = OnceCell::new();
 
 struct IntentVector {
@@ -20,10 +21,10 @@ struct IntentVector {
 
 struct EmbeddingClassifierState {
     model: Arc<EmbeddingModel>,
-    intents: Vec<IntentVector>,
+    intents: RwLock<Vec<IntentVector>>,
 }
 
-// model is Arc (Send+Sync), intents are read-only after init
+// model is Arc (Send+Sync), intents are guarded by a RwLock
 unsafe impl Send for EmbeddingClassifierState {}
 unsafe impl Sync for EmbeddingClassifierState {}
 
@@ -38,6 +39,31 @@ pub fn init_with_model(model: Arc<EmbeddingModel>, commands: &[JCommandsList]) -
 
     info!("Initializing embedding classifier...");
 
+    let intents = load_intents(&model, commands)?;
+
+    info!("Embedding classifier ready with {} intents", intents.len());
+
+    CLASSIFIER.set(EmbeddingClassifierState { model, intents: RwLock::new(intents) })
+        .map_err(|_| "Classifier already set".to_string())?;
+
+    Ok(())
+}
+
+// rebuild intent vectors from a new commands list, reusing the loaded model
+pub fn reload(commands: &[JCommandsList]) -> Result<(), String> {
+    let state = CLASSIFIER.get().ok_or("Classifier not initialized")?;
+
+    // build first, swap after: classification keeps working on old vectors if this fails
+    let intents = load_intents(&state.model, commands)?;
+    info!("Embedding classifier reloaded with {} intents", intents.len());
+
+    *state.intents.write() = intents;
+
+    Ok(())
+}
+
+// build intent vectors, or load cached ones if commands didn't change
+fn load_intents(model: &EmbeddingModel, commands: &[JCommandsList]) -> Result<Vec<IntentVector>, String> {
     let current_hash = crate::commands::commands_hash(commands);
     let config_dir = APP_CONFIG_DIR.get().ok_or("Config dir not set")?;
     let hash_path = config_dir.join(HASH_FILE);
@@ -51,9 +77,9 @@ pub fn init_with_model(model: Arc<EmbeddingModel>, commands: &[JCommandsList]) -
         true
     };
 
-    let intents = if should_retrain {
+    if should_retrain {
         info!("Building intent vectors from commands...");
-        let intents = build_intent_vectors(&model, commands)?;
+        let intents = build_intent_vectors(model, commands)?;
         
         // cache to disk
         if let Ok(json) = serde_json::to_string(&intents_to_cache(&intents)) {
@@ -62,18 +88,11 @@ pub fn init_with_model(model: Arc<EmbeddingModel>, commands: &[JCommandsList]) -
             info!("Intent vectors cached");
         }
         
-        intents
+        Ok(intents)
     } else {
         info!("Loading cached intent vectors...");
-        load_cached_intents(&cache_path)?
-    };
-
-    info!("Embedding classifier ready with {} intents", intents.len());
-
-    CLASSIFIER.set(EmbeddingClassifierState { model, intents })
-        .map_err(|_| "Classifier already set".to_string())?;
-
-    Ok(())
+        load_cached_intents(&cache_path)
+    }
 }
 
 fn build_intent_vectors(
@@ -131,7 +150,7 @@ fn build_intent_vectors(
 pub fn classify(text: &str) -> Result<(String, f64), String> {
     let state = CLASSIFIER.get().ok_or("Classifier not initialized")?;
     
-    // only the embedding model needs locking, intents are read-only
+    // embed first, then take the read lock only for the similarity scan
     let embeddings = state.model.embedding.lock().embed(vec![text], None)
         .map_err(|e| format!("Failed to embed query: {}", e))?;
     
@@ -147,10 +166,15 @@ pub fn classify(text: &str) -> Result<(String, f64), String> {
     }
 
     // cosine similarity - track index, clone only the winner
+    let intents = state.intents.read();
+    if intents.is_empty() {
+        return Err("No intents loaded".to_string());
+    }
+
     let mut best_idx: usize = 0;
     let mut best_score: f64 = -1.0;
 
-    for (i, intent) in state.intents.iter().enumerate() {
+    for (i, intent) in intents.iter().enumerate() {
         let score: f64 = query_vec.iter()
             .zip(intent.vector.iter())
             .map(|(a, b)| (*a as f64) * (*b as f64))
@@ -162,7 +186,7 @@ pub fn classify(text: &str) -> Result<(String, f64), String> {
         }
     }
 
-    let best_id = state.intents[best_idx].id.clone();
+    let best_id = intents[best_idx].id.clone();
     debug!("Embedding classify: '{}' -> '{}' ({:.2}%)", text, best_id, best_score * 100.0);
 
     Ok((best_id, best_score))

@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use jarvis_core::{COMMANDS_LIST, DB, JCommandsList, commands, config, db, intent};
+use jarvis_core::{DB, JCommandsList, commands, config, db, intent};
 
 fn print_help() {
     println!("
@@ -121,11 +121,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Vec::new()
         }
     };
-    COMMANDS_LIST.set(cmds).expect("Failed to set commands list");
+    jarvis_core::set_commands_list(cmds);
     
     // init intent classifier
     println!("[*] Initializing intent classifier...");
-    match intent::init(COMMANDS_LIST.get().unwrap()).await {
+    match intent::init(&jarvis_core::commands_list()).await {
         Ok(_) => println!("    Intent classifier ready"),
         Err(e) => println!("    Warning: {}", e),
     }
@@ -162,10 +162,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 break;
             }
             "help" | "h" | "?" => print_help(),
-            "list" | "ls" => list_commands(COMMANDS_LIST.get().unwrap()),
-            "phrases" => list_phrases(COMMANDS_LIST.get().unwrap()),
+            "list" | "ls" => list_commands(&jarvis_core::commands_list()),
+            "phrases" => list_phrases(&jarvis_core::commands_list()),
             "hash" => {
-                let hash = commands::commands_hash(COMMANDS_LIST.get().unwrap());
+                let hash = commands::commands_hash(&jarvis_core::commands_list());
                 println!("  Commands hash: {}", hash);
             }
             "settings" => {
@@ -186,11 +186,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if arg.is_empty() {
                     println!("  Usage: execute <text>");
                 } else {
-                    execute_text(COMMANDS_LIST.get().unwrap(), arg).await;
+                    execute_text(&jarvis_core::commands_list(), arg).await;
                 }
             }
             "reload" => {
-                println!("  Note: Reload requires app restart (statics can't be reset)");
+                match commands::parse_commands_strict() {
+                    Ok(cmds) => {
+                        if let Err(e) = intent::reload(&cmds).await {
+                            println!("  Warning: intent classifier reload failed, using fuzzy matching only: {}", e);
+                        }
+                        println!("  Reloaded {} command groups", cmds.len());
+                        jarvis_core::set_commands_list(cmds);
+                    }
+                    Err(e) => println!("  Reload failed, keeping current commands: {}", e),
+                }
             }
             _ => {
                 // treat unknown commands as text to classify

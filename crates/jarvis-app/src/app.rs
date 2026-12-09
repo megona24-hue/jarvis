@@ -1,10 +1,10 @@
 use std::sync::mpsc::Receiver;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-use jarvis_core::{audio_buffer::AudioRingBuffer, audio_processing, commands, config, listener, recorder, stt, COMMANDS_LIST, intent, voices, ipc::{self, IpcEvent}, i18n, slots};
+use jarvis_core::{audio_buffer::AudioRingBuffer, audio_processing, commands, config, listener, recorder, stt, intent, voices, ipc::{self, IpcEvent}, i18n, slots};
 use rand::seq::SliceRandom;
 
-use crate::should_stop;
+use crate::{is_muted, set_muted, should_stop, AppRequest};
 
 // VAD state machine
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -13,11 +13,11 @@ enum VadState {
     VoiceActive,
 }
 
-pub fn start(text_cmd_rx: Receiver<String>, rt: &tokio::runtime::Runtime) -> Result<(), ()> {
-    main_loop(text_cmd_rx, rt)
+pub fn start(requests_rx: Receiver<AppRequest>, rt: &tokio::runtime::Runtime) -> Result<(), ()> {
+    main_loop(requests_rx, rt)
 }
 
-fn main_loop(text_cmd_rx: Receiver<String>, rt: &tokio::runtime::Runtime) -> Result<(), ()> {
+fn main_loop(requests_rx: Receiver<AppRequest>, rt: &tokio::runtime::Runtime) -> Result<(), ()> {
     let frame_length: usize = 512;
     let sample_rate: usize = 16000;
     let mut frame_buffer: Vec<i16> = vec![0; frame_length];
@@ -44,6 +44,9 @@ fn main_loop(text_cmd_rx: Receiver<String>, rt: &tokio::runtime::Runtime) -> Res
         }
     }
 
+    // whether the microphone is currently capturing (false while muted)
+    let mut mic_active = true;
+
     ipc::send(IpcEvent::Idle);
 
     // ### WAKE WORD DETECTION LOOP
@@ -55,8 +58,54 @@ fn main_loop(text_cmd_rx: Receiver<String>, rt: &tokio::runtime::Runtime) -> Res
             break;
         }
 
-        if let Ok(text) = text_cmd_rx.try_recv() {
-            process_text_command(&text, &rt);
+        // ### MUTE
+        // apply a pending mute/unmute before anything else, so a queued request
+        // (e.g. a slow reload) can't keep the mic open after the GUI shows muted
+        if is_muted() {
+            if mic_active {
+                // release the microphone and drop any half-heard speech
+                if recorder::stop_recording().is_ok() {
+                    mic_active = false;
+                    vad_state = VadState::WaitingForVoice;
+                    silence_frames = 0;
+                    audio_buffer.clear();
+                    stt::reset_wake_recognizer();
+                    stt::reset_speech_recognizer();
+                    audio_processing::reset();
+                    info!("Microphone released (muted).");
+                } else {
+                    // keep mic_active set, so the next pass retries the stop;
+                    // GUI requests below are still served meanwhile
+                    error!("Cannot release microphone while muted, retrying.");
+                }
+            }
+        } else if !mic_active {
+            match recorder::start_recording() {
+                Ok(_) => {
+                    mic_active = true;
+                    info!("Microphone resumed (unmuted).");
+                }
+                Err(_) => {
+                    error!("Cannot resume recording after unmute.");
+                    ipc::send(IpcEvent::Error { message: "Cannot resume recording after unmute".to_string() });
+                    set_muted(true);
+                    continue 'wake_word;
+                }
+            }
+        }
+
+        // ### GUI REQUESTS (text commands work while muted too)
+        if let Ok(request) = requests_rx.try_recv() {
+            match request {
+                AppRequest::TextCommand(text) => process_text_command(&text, &rt),
+                AppRequest::ReloadCommands => reload_commands(&rt),
+            }
+            continue 'wake_word;
+        }
+
+        // muted (or mic not resumed): don't read or process any audio
+        if is_muted() || !mic_active {
+            std::thread::sleep(Duration::from_millis(50));
             continue 'wake_word;
         }
 
@@ -135,7 +184,9 @@ fn main_loop(text_cmd_rx: Receiver<String>, rt: &tokio::runtime::Runtime) -> Res
         }
     }
 
-    recorder::stop_recording().ok();
+    if mic_active {
+        recorder::stop_recording().ok();
+    }
     ipc::send(IpcEvent::Stopping);
 
     Ok(())
@@ -165,7 +216,7 @@ fn recognize_command(
     let silence_threshold: u32 = ((5.0 * sample_rate as f32) / frame_length as f32) as u32;
     
     loop {
-        if crate::should_stop() {
+        if crate::should_stop() || is_muted() {
             return;
         }
         
@@ -342,24 +393,31 @@ fn process_text_command(text: &str, rt: &tokio::runtime::Runtime) {
 
 // Execute command, returns true if chaining should continue
 fn execute_command(text: &str, rt: &tokio::runtime::Runtime) -> bool {
-    let commands_list = match COMMANDS_LIST.get() {
-        Some(c) => c,
-        None => {
-            ipc::send(IpcEvent::Error { message: "Commands not loaded".to_string() });
-            ipc::send(IpcEvent::Idle);
-            return false;
-        }
-    };
+    // snapshot: a reload during execution won't pull the list out from under us
+    let commands_list = jarvis_core::commands_list();
+    if commands_list.is_empty() {
+        ipc::send(IpcEvent::Error { message: "Commands not loaded".to_string() });
+        ipc::send(IpcEvent::Idle);
+        return false;
+    }
     
-    let cmd_result = if let Some((intent_id, confidence)) = 
-        rt.block_on(intent::classify(text)) 
-    {
-        info!("Intent recognized: {} (confidence: {:.2})", intent_id, confidence);
-        intent::get_command_by_intent(commands_list, &intent_id)
-    } else {
-        info!("Intent not recognized, trying levenshtein fallback...");
-        commands::fetch_command(text, commands_list)
+    let by_intent = match rt.block_on(intent::classify(text)) {
+        Some((intent_id, confidence)) => {
+            info!("Intent recognized: {} (confidence: {:.2})", intent_id, confidence);
+            let found = intent::get_command_by_intent(&commands_list, &intent_id);
+            if found.is_none() {
+                // e.g. a stale intent after a failed classifier reload
+                warn!("Intent '{}' has no matching command", intent_id);
+            }
+            found
+        }
+        None => None,
     };
+
+    let cmd_result = by_intent.or_else(|| {
+        info!("No command from intent, trying levenshtein fallback...");
+        commands::fetch_command(text, &commands_list)
+    });
     
     if let Some((cmd_path, cmd_config)) = cmd_result {
         info!("Command found: {:?}", cmd_path);
@@ -407,6 +465,38 @@ fn execute_command(text: &str, rt: &tokio::runtime::Runtime) -> bool {
     
     ipc::send(IpcEvent::Idle);
     false // no chain on error or not found
+}
+
+
+// re-read commands from disk and retrain the intent classifier.
+// on parse failure the current commands stay in place.
+fn reload_commands(rt: &tokio::runtime::Runtime) {
+    info!("Reloading commands...");
+
+    // strict: one broken pack fails the reload instead of being silently dropped
+    let cmds = match commands::parse_commands_strict() {
+        Ok(c) => c,
+        Err(e) => {
+            error!("Failed to reload commands, keeping current ones: {}", e);
+            ipc::send(IpcEvent::CommandsReloadFailed { message: e });
+            ipc::send(IpcEvent::Idle);
+            return;
+        }
+    };
+
+    if let Err(e) = rt.block_on(intent::reload(&cmds)) {
+        // classification is now off until a reload succeeds (see intent::reload),
+        // so the fuzzy fallback handles the new list on its own
+        error!("Intent classifier reload failed, using fuzzy matching only: {}", e);
+        ipc::send(IpcEvent::Error { message: format!("Intent classifier reload failed, using fuzzy matching only: {}", e) });
+    }
+
+    let count: usize = cmds.iter().map(|c| c.commands.len()).sum();
+    info!("Commands reloaded. Count: {}, List: {:?}", count, commands::list_paths(&cmds));
+    jarvis_core::set_commands_list(cmds);
+
+    ipc::send(IpcEvent::CommandsReloaded { count });
+    ipc::send(IpcEvent::Idle);
 }
 
 

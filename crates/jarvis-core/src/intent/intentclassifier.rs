@@ -19,10 +19,30 @@ const TRAINING_CACHE_FILE: &str = "intent_training.json";
 const COMMANDS_HASH_FILE: &str = "commands_hash.txt";
 
 pub async fn init(commands: &[JCommandsList]) -> Result<(), String> {
-    let current_hash = commands::commands_hash(&commands);
-    
     let model = models::intent_classifier::load(models::registry(), "intent-classifier").await?;
-    
+
+    load_training(&model, commands).await?;
+
+    MODEL.set(model).map_err(|_| "Model already set")?;
+
+    Ok(())
+}
+
+// drop the current training data and train again from the given commands
+pub async fn reload(commands: &[JCommandsList]) -> Result<(), String> {
+    let model = MODEL.get().ok_or("IntentClassifier not initialized")?;
+
+    // resets to the classifier's bootstrap data, same state as a fresh instance
+    model.classifier.clear_training_data().await
+        .map_err(|e| format!("Failed to clear training data: {}", e))?;
+
+    load_training(model, commands).await
+}
+
+// train from commands, or import cached training data if commands didn't change
+async fn load_training(model: &IntentClassifierModel, commands: &[JCommandsList]) -> Result<(), String> {
+    let current_hash = commands::commands_hash(commands);
+
     // check if we can use cached training data
     let config_dir = APP_CONFIG_DIR.get().ok_or("Config dir not set")?;
     let hash_path = config_dir.join(COMMANDS_HASH_FILE);
@@ -35,25 +55,34 @@ pub async fn init(commands: &[JCommandsList]) -> Result<(), String> {
         true
     };
     
-    if should_retrain {
+    // use the cache when it's valid and readable; otherwise retrain
+    let cached = if should_retrain {
+        None
+    } else {
+        match fs::read_to_string(&cache_path) {
+            Ok(data) => Some(data),
+            Err(e) => {
+                warn!("Cannot read cached training data ({}), retraining.", e);
+                None
+            }
+        }
+    };
+
+    if let Some(data) = cached {
+        info!("Loading cached training data...");
+        model.classifier.import_training_data(&data).await
+            .map_err(|e| format!("Failed to import training data: {}", e))?;
+    } else {
         info!("Training intent classifier with {} commands...", commands.len());
-        train_classifier(&model.classifier, &commands).await?;
+        train_classifier(&model.classifier, commands).await?;
         
         if let Ok(export) = model.classifier.export_training_data().await {
             let _ = fs::write(&cache_path, export);
             let _ = fs::write(&hash_path, &current_hash);
             info!("Training data cached.");
         }
-    } else {
-        info!("Loading cached training data...");
-        if let Ok(data) = fs::read_to_string(&cache_path) {
-            model.classifier.import_training_data(&data).await
-                .map_err(|e| format!("Failed to import training data: {}", e))?;
-        }
     }
-    
-    MODEL.set(model).map_err(|_| "Model already set")?;
-    
+
     Ok(())
 }
 

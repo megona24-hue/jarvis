@@ -8,7 +8,7 @@ use jarvis_core::{
     audio, audio_processing, commands, config, db, listener, recorder, stt, intent,
     ipc::{self, IpcAction},
     i18n, voices, models,
-    APP_CONFIG_DIR, APP_LOG_DIR, COMMANDS_LIST, DB,
+    APP_CONFIG_DIR, APP_LOG_DIR, DB,
 };
 
 // include log
@@ -25,6 +25,12 @@ mod app;
 mod tray;
 
 static SHOULD_STOP: AtomicBool = AtomicBool::new(false);
+
+// requests from the GUI that must run on the app thread (between commands)
+pub enum AppRequest {
+    TextCommand(String),
+    ReloadCommands,
+}
 
 fn main() -> Result<(), String> {
     // initialize directories
@@ -81,7 +87,7 @@ fn main() -> Result<(), String> {
         }
     };
     info!("Commands initialized. Count: {}, List: {:?}", cmds.len(), commands::list_paths(&cmds));
-    COMMANDS_LIST.set(cmds).unwrap();
+    jarvis_core::set_commands_list(cmds);
 
     // init audio
     if audio::init().is_err() {
@@ -102,7 +108,7 @@ fn main() -> Result<(), String> {
 
     // init intent-recognition engine
     rt.block_on(async {
-        if let Err(e) = intent::init(COMMANDS_LIST.get().unwrap()).await {
+        if let Err(e) = intent::init(&jarvis_core::commands_list()).await {
             error!("Failed to initialize intent classifier: {}", e);
             app::close(1);
         }
@@ -121,8 +127,8 @@ fn main() -> Result<(), String> {
     info!("Initializing IPC...");
     ipc::init();
 
-    // channel for text commands (manually written in the GUI)
-    let (text_cmd_tx, text_cmd_rx) = mpsc::channel::<String>();
+    // channel for requests that the app thread handles (text commands, reloads)
+    let (app_tx, app_rx) = mpsc::channel::<AppRequest>();
 
     ipc::set_action_handler(move |action| {
         match action {
@@ -132,15 +138,18 @@ fn main() -> Result<(), String> {
             }
             IpcAction::ReloadCommands => {
                 info!("Received reload commands request");
-                // TODO: implement reload
+                // reload on the app thread, so it never races with a running command
+                if let Err(e) = app_tx.send(AppRequest::ReloadCommands) {
+                    error!("Failed to send reload request to app: {}", e);
+                }
             }
             IpcAction::SetMuted { muted } => {
                 info!("Received mute request: {}", muted);
-                // TODO: implement mute
+                set_muted(muted);
             }
             IpcAction::TextCommand { text } => {
                 info!("Received text command: {}", text);
-                if let Err(e) = text_cmd_tx.send(text) {
+                if let Err(e) = app_tx.send(AppRequest::TextCommand(text)) {
                     error!("Failed to send text command to app: {}", e);
                 }
             }
@@ -160,7 +169,7 @@ fn main() -> Result<(), String> {
     // start the app (in the background thread)
     let app_rt = Arc::clone(&rt);
     std::thread::spawn(move || {
-        let _ = app::start(text_cmd_rx, &app_rt);
+        let _ = app::start(app_rx, &app_rt);
     });
 
     tray::init_blocking(settings);
@@ -170,4 +179,23 @@ fn main() -> Result<(), String> {
 
 pub fn should_stop() -> bool {
     SHOULD_STOP.load(Ordering::SeqCst)
+}
+
+// muted = microphone is released and voice input is ignored.
+// text commands from the GUI still work while muted.
+pub fn is_muted() -> bool {
+    jarvis_core::is_muted()
+}
+
+pub fn set_muted(muted: bool) {
+    // hold a lock across update + notify, so concurrent callers can't publish out of order
+    static MUTE_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let _guard = MUTE_LOCK.lock();
+
+    let was = jarvis_core::set_muted(muted);
+    if was != muted {
+        info!("Listening {}", if muted { "muted" } else { "unmuted" });
+    }
+    // always report back, so a GUI that just connected learns the current state
+    ipc::send(ipc::IpcEvent::MuteChanged { muted });
 }
