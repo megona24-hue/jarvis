@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use jarvis_core::{COMMANDS_LIST, DB, JCommandsList, commands, config, db, intent, models};
+use jarvis_core::{COMMANDS_LIST, DB, JCommandsList, commands, config, db, i18n, intent, models};
 
 fn print_help() {
     println!("
@@ -108,6 +108,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let settings = db::init();
     DB.set(settings.arc().clone())
         .expect("DB already initialized");
+
+    // init i18n (intent classifier trains for the configured language)
+    i18n::init(&settings.lock().language);
 
     // parse commands
     println!("\n[*] Loading commands...");
