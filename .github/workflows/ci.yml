@@ -72,5 +72,16 @@ jobs:
       - name: Put bundled DLLs on PATH (Vosk, pv_recorder)
         shell: bash
         run: echo "$GITHUB_WORKSPACE\\lib\\windows\\amd64" >> "$GITHUB_PATH"
+      # ort-sys 2.0.0-rc.11 copies its DLLs into OUT_DIR's 3rd ancestor plus
+      # its `examples` and `deps` subfolders. With Cargo's newer build-dir
+      # layout (target/debug/build/<pkg>/<hash>/out) that ancestor is
+      # target/debug/build, whose subfolders don't exist, so the build
+      # script panics. Pre-create them and put that folder on PATH so tests
+      # can load the copied DLLs. Drop this once ort is upgraded.
+      - name: Work around ort-sys DLL copy on the new Cargo build-dir layout
+        shell: bash
+        run: |
+          mkdir -p target/debug/build/examples target/debug/build/deps
+          echo "$GITHUB_WORKSPACE\\target\\debug\\build" >> "$GITHUB_PATH"
       - run: cargo build --workspace
       - run: cargo test --workspace
