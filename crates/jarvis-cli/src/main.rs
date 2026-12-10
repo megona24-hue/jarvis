@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use jarvis_core::{COMMANDS_LIST, DB, JCommandsList, commands, config, db, intent};
+use jarvis_core::{COMMANDS_LIST, DB, JCommandsList, commands, config, db, intent, models};
 
 fn print_help() {
     println!("
@@ -123,6 +123,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     COMMANDS_LIST.set(cmds).expect("Failed to set commands list");
     
+    // init models registry (intent classifier needs it)
+    if let Err(e) = models::init() {
+        println!("    Warning: models registry init failed: {}", e);
+    }
+
     // init intent classifier
     println!("[*] Initializing intent classifier...");
     match intent::init(COMMANDS_LIST.get().unwrap()).await {
