@@ -1,0 +1,81 @@
+name: Windows build
+
+# Builds a ready-to-run Windows release of Jarvis and uploads it as a
+# downloadable artifact (Actions tab -> this workflow -> latest run ->
+# "jarvis-windows-x64").
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build settings window frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+
+      # Same ort-sys workaround as in ci.yml (see the comment there).
+      - name: Work around ort-sys DLL copy on the new Cargo build-dir layout
+        shell: bash
+        run: mkdir -p target/release/build/examples target/release/build/deps
+
+      - run: cargo build --release --workspace
+
+      - name: Assemble the release folder
+        shell: pwsh
+        run: |
+          $out = "dist\jarvis"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item target\release\jarvis-app.exe, target\release\jarvis-gui.exe, target\release\jarvis-cli.exe $out
+          # Bundled native libraries (Vosk, pv_recorder, MinGW runtime for Vosk)
+          Copy-Item lib\windows\amd64\*.dll $out
+          # DLLs ort-sys downloaded next to its build output (e.g. DirectML.dll)
+          Get-ChildItem target\release\build -Filter *.dll -File -ErrorAction SilentlyContinue | Copy-Item -Destination $out
+          # Runtime resources, same layout post_build.py produces
+          New-Item -ItemType Directory -Force "$out\resources" | Out-Null
+          foreach ($d in "commands","vosk","keywords","rustpotter","sound","models","icons") {
+            if (Test-Path "resources\$d") { Copy-Item -Recurse "resources\$d" "$out\resources\$d" }
+          }
+          New-Item -ItemType Directory -Force "$out\lib" | Out-Null
+          Copy-Item -Recurse lib\common "$out\lib\common"
+          Get-ChildItem $out | Format-Table Name, Length
+
+      # Smoke test: start the CLI from the packaged folder, list the loaded
+      # commands and exit. Catches missing DLLs/resources and startup crashes.
+      - name: Smoke test
+        shell: pwsh
+        working-directory: dist\jarvis
+        timeout-minutes: 10
+        run: |
+          "list`nexit`n" | .\jarvis-cli.exe
+          "jarvis-cli exit code: $LASTEXITCODE"
+          if ($LASTEXITCODE -ne 0) { throw "jarvis-cli failed (exit code $LASTEXITCODE)" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-windows-x64
+          path: dist/jarvis
+          retention-days: 30
