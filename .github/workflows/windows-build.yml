@@ -21,8 +21,12 @@ env:
 jobs:
   package:
     runs-on: windows-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -73,9 +77,12 @@ jobs:
         working-directory: dist\jarvis
         timeout-minutes: 10
         run: |
-          "list`nexit`n" | .\jarvis-cli.exe
-          "jarvis-cli exit code: $LASTEXITCODE"
-          if ($LASTEXITCODE -ne 0) { throw "jarvis-cli failed (exit code $LASTEXITCODE)" }
+          $out = "list`nexit`n" | .\jarvis-cli.exe 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $out
+          "jarvis-cli exit code: $code"
+          if ($code -ne 0) { throw "jarvis-cli failed (exit code $code)" }
+          if ($out -notmatch 'id: counter') { throw "bundled 'counter' command was not loaded" }
 
       - uses: actions/upload-artifact@v4
         with:
