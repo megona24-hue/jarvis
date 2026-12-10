@@ -63,7 +63,8 @@ jobs:
           Get-ChildItem target\release\build -Filter *.dll -File -ErrorAction SilentlyContinue | Copy-Item -Destination $out
           # Runtime resources, same layout post_build.py produces
           New-Item -ItemType Directory -Force "$out\resources" | Out-Null
-          foreach ($d in "commands","vosk","keywords","rustpotter","sound","models","icons") {
+          # resources\models is skipped: its files are Git LFS pointers (no LFS budget on this fork) and nothing loads them yet.
+          foreach ($d in "commands","vosk","keywords","rustpotter","sound","icons") {
             if (Test-Path "resources\$d") { Copy-Item -Recurse "resources\$d" "$out\resources\$d" }
           }
           New-Item -ItemType Directory -Force "$out\lib" | Out-Null
