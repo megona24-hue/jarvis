@@ -7,6 +7,9 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+  # Also run on PRs that change this workflow, so changes to it get tested.
+  pull_request:
+    paths: [.github/workflows/windows-build.yml]
 
 concurrency:
   group: windows-build-${{ github.ref }}
