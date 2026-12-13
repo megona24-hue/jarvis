@@ -66,6 +66,12 @@ jobs:
           Copy-Item target\release\jarvis-app.exe, target\release\jarvis-gui.exe, target\release\jarvis-cli.exe $out
           # Bundled native libraries (Vosk, pv_recorder, MinGW runtime for Vosk)
           Copy-Item lib\windows\amd64\*.dll $out
+          # libpv_recorder.dll must match the pv_recorder binding that was
+          # compiled in; take the one its build script unpacked
+          $pv = Get-ChildItem target\release\build -Recurse -Filter libpv_recorder.dll -File |
+            Where-Object { $_.FullName -match 'pv_recorder-.*\\out\\lib\\windows\\amd64\\' } | Select-Object -First 1
+          if (-not $pv) { throw "libpv_recorder.dll not found in the pv_recorder build output" }
+          Copy-Item $pv.FullName $out -Force
           # DLLs ort-sys downloaded next to its build output (e.g. DirectML.dll)
           Get-ChildItem target\release\build -Filter *.dll -File -ErrorAction SilentlyContinue | Copy-Item -Destination $out
           # Runtime resources, same layout post_build.py produces
