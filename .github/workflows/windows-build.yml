@@ -12,6 +12,7 @@ on:
     paths:
       - .github/workflows/windows-build.yml
       - .github/scripts/fetch-tts-voices.sh
+      - .github/msvc-compat.h
       - "resources/commands/**"
       - crates/jarvis-core/src/tts.rs
       - "crates/jarvis-core/src/tts/**"
@@ -26,6 +27,9 @@ env:
 jobs:
   package:
     runs-on: windows-latest
+    env:
+      # see .github/msvc-compat.h (lets espeak-ng build with Visual Studio 2026)
+      CL: /FI${{ github.workspace }}\.github\msvc-compat.h
     permissions:
       contents: read
     steps:
