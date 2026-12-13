@@ -103,7 +103,10 @@ pub fn expand_uk(text: &str) -> String {
                     i += 1;
                 }
                 out.push_str(" кома ");
-                out.push_str(&read_digits(&chars[frac..i]));
+                // digit by digit, so "3,05" and "3,5" don't sound the same
+                let words: Vec<&str> =
+                    chars[frac..i].iter().map(|c| ONES[c.to_digit(10).unwrap() as usize]).collect();
+                out.push_str(&words.join(" "));
             }
             continue;
         }
@@ -143,6 +146,9 @@ mod tests {
     fn weather_text() {
         assert_eq!(expand_uk("Київ: Ясно, +15 градусів"), "Київ: Ясно, плюс п'ятнадцять градусів");
         assert_eq!(expand_uk("-3,5 градуса"), "мінус три кома п'ять градуса");
+        assert_eq!(expand_uk("3.05"), "три кома нуль п'ять");
+        assert_eq!(expand_uk("3,05"), "три кома нуль п'ять");
+        assert_eq!(expand_uk("2,75"), "два кома сім п'ять");
         assert_eq!(expand_uk("зараз 0 градусів"), "зараз нуль градусів");
         // a hyphen inside a word is not a minus
         assert_eq!(expand_uk("Івано-Франківськ"), "Івано-Франківськ");
