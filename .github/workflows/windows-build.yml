@@ -108,6 +108,9 @@ jobs:
           if ($p.HasExited) {
             $code = $p.ExitCode
             Write-Host "jarvis-app exited with code $code"
+            $log = Join-Path $env:APPDATA "com.priler.jarvis\log.txt"
+            if (Test-Path $log) { Write-Host "--- $log ---"; Get-Content $log -Tail 60 }
+            else { Get-ChildItem $env:APPDATA -Recurse -Filter log.txt -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Write-Host "--- $($_.FullName) ---"; Get-Content $_.FullName -Tail 60 } }
             if ($code -eq -1073741511 -or $code -eq -1073741515) {
               throw "jarvis-app.exe failed to load (missing entry point or DLL)"
             }
