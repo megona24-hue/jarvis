@@ -1,21 +1,22 @@
+# Weather from wttr.in, shown as a notification.
+# The city comes from the phrase ("погода в москве"), otherwise from the one
+# saved with "установи город ...", otherwise Moscow.
+
 [[commands]]
 id = "weather"
 type = "lua"
 script = "script.lua"
-timeout = 5000
+timeout = 8000
 sandbox = "standard"
 
 [commands.phrases]
-ru = ["какая погода в {city}", "погода {city}"]
-en = ["what's the weather in {city}", "weather in {city}"]
-
-[commands.sounds]
-ru = ["weather_ru_1", "weather_ru_2"]
-en = ["weather_en_1", "weather_en_2"]
+ru = ["какая погода в {city}", "погода в {city}", "погода {city}", "какая погода", "погода", "что с погодой"]
+en = ["what's the weather in {city}", "weather in {city}", "what's the weather", "weather"]
+ua = ["яка погода в {city}", "погода в {city}", "яка погода", "погода"]
 
 [commands.slots.city]
 entity = "city name"
-context = ["in", "for", "at", "в", "для"]
+context = ["in", "for", "at", "в", "во", "для"]
 
 
 [[commands]]
@@ -24,8 +25,12 @@ type = "lua"
 script = "set_city.lua"
 sandbox = "standard"
 timeout = 5000
-phrases = [
-    "установи город",
-    "set city",
-    "change city",
-]
+
+[commands.phrases]
+ru = ["установи город {city}", "смени город на {city}", "мой город {city}"]
+en = ["set city to {city}", "change city to {city}", "my city is {city}"]
+ua = ["встанови місто {city}", "моє місто {city}"]
+
+[commands.slots.city]
+entity = "city name"
+context = ["город", "на", "city", "to", "is", "місто"]

@@ -1,0 +1,17 @@
+# Stops command chaining: Jarvis stops listening for follow-up commands.
+[[commands]]
+id = "stop_listening"
+type = "stop_chaining"
+sounds.ru = ["thanks", "ok1"]
+phrases.ru = [
+    "всё",
+    "хватит",
+    "отмена",
+    "не слушай",
+    "перестань слушать",
+    "отдыхай",
+    "на этом всё",
+    "хватит слушать",
+]
+phrases.en = ["that's all", "enough", "cancel", "stop listening"]
+phrases.ua = ["все", "досить", "скасуй", "перестань слухати"]

@@ -1,0 +1,39 @@
+[[commands]]
+id = "steam_open"
+type = "cli"
+cli_cmd = "start"
+cli_args = ["steam://open/bigpicture"]
+sounds.ru = ["game_mode"]
+phrases.ru = [
+    "включи игровой режим",
+    "перейди в игровой режим",
+    "я хочу поиграть",
+    "включи стим",
+    "запусти стим",
+    "открой стим",
+]
+phrases.en = ["game mode", "i want to play", "open steam", "launch steam"]
+phrases.ua = ["увімкни ігровий режим", "хочу пограти", "відкрий стім", "запусти стім"]
+
+
+[[commands]]
+id = "steam_close"
+type = "cli"
+cli_cmd = "taskkill"
+cli_args = ["/f", "/im", "steam.exe"]
+sounds.ru = ["ok1", "ok2", "ok3", "ok4"]
+phrases.ru = [
+    "рабочий режим",
+    "вернись в рабочий режим",
+    "отключи игровой режим",
+    "выйди из игрового режима",
+    "выход с игрового режима",
+    "рабочее пространство",
+    "выключи игровой режим",
+    "выключи стим",
+    "отключи стим",
+    "выйди из стима",
+    "закрой стим",
+]
+phrases.en = ["work mode", "exit game mode", "close steam"]
+phrases.ua = ["робочий режим", "вимкни ігровий режим", "закрий стім"]
