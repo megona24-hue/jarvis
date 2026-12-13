@@ -2,27 +2,43 @@
 
 local lang = jarvis.context.language
 
--- get saved city or use default
-local city = jarvis.state.get("city") or "Moscow"
+-- city: from the slot (needs the GLiNER model), else from the phrase text,
+-- else the saved one, else Moscow
+local phrase = jarvis.context.phrase or ""
+local city = jarvis.context.slots.city
+if city == nil or city == "" then
+    city = phrase:match("%sв%s+(.+)$") or phrase:match("%sво%s+(.+)$")
+        or phrase:match("%sin%s+(.+)$")
+end
+if city == nil or city == "" then
+    city = jarvis.state.get("city") or "Moscow"
+end
 
 jarvis.log("info", "Fetching weather for: " .. city)
 
--- build URL
-local url = "https://wttr.in/" .. city .. "?format=3&lang=" .. lang
+-- percent-encode the city (spaces, cyrillic)
+local function urlencode(s)
+    return (tostring(s):gsub("[^%w%-_%.~]", function(c)
+        return string.format("%%%02X", string.byte(c))
+    end))
+end
 
--- make request
+-- wttr.in knows "ru" and "uk", not "ua"
+local wttr_lang = lang == "ua" and "uk" or lang
+
+local url = "https://wttr.in/" .. urlencode(city) .. "?format=3&lang=" .. wttr_lang
+
 local response = jarvis.http.get(url)
 
 if response.ok then
     jarvis.log("info", "Weather: " .. response.body)
-    
-    -- show notification
-    local title = lang == "ru" and "Погода" or "Weather"
+
+    local title = (lang == "ru" and "Погода") or (lang == "ua" and "Погода") or "Weather"
     jarvis.system.notify(title, response.body)
-    
+
     jarvis.audio.play_ok()
 else
-    jarvis.log("error", "Failed to fetch weather: " .. (response.error or "unknown error"))
+    jarvis.log("error", "Failed to fetch weather: " .. (response.error or ("HTTP " .. tostring(response.status))))
     jarvis.audio.play_error()
 end
 

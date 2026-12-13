@@ -182,14 +182,34 @@ pub fn execute_exe(exe: &str, args: &[String]) -> std::io::Result<Child> {
     Command::new(exe).args(args).spawn()
 }
 
-pub fn execute_cli(cmd: &str, args: &[String]) -> std::io::Result<Child> {
-    debug!("Spawning: cmd /C {} {:?}", cmd, args);
+// Runs a shell command from the command pack's folder, so packs can ship
+// helper scripts (e.g. .ps1) and reference them by relative path.
+pub fn execute_cli(cmd: &str, args: &[String], cwd: &Path) -> std::io::Result<Child> {
+    debug!("Spawning: cmd /C {} {:?} (in {})", cmd, args, cwd.display());
 
-    if cfg!(target_os = "windows") {
-        Command::new("cmd").arg("/C").arg(cmd).args(args).spawn()
+    let mut command = if cfg!(target_os = "windows") {
+        let mut c = Command::new("cmd");
+        c.arg("/C").arg(cmd).args(args);
+        c
     } else {
-        Command::new("sh").arg("-c").arg(cmd).args(args).spawn()
+        let mut c = Command::new("sh");
+        c.arg("-c").arg(cmd).args(args);
+        c
+    };
+
+    if cwd.is_dir() {
+        command.current_dir(cwd);
     }
+
+    #[cfg(target_os = "windows")]
+    {
+        // don't flash a console window for every voice command
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    command.spawn()
 }
 
 pub fn execute_command(cmd_path: &PathBuf, cmd_config: &JCommand, phrase: Option<&str>, slots: Option<&HashMap<String, SlotValue>>) -> Result<bool, String> {
@@ -225,7 +245,7 @@ pub fn execute_command(cmd_path: &PathBuf, cmd_config: &JCommand, phrase: Option
         // CLI command type
         // @TODO: Consider security restrictions
         "cli" => {
-            execute_cli(&cmd_config.cli_cmd, &cmd_config.cli_args)
+            execute_cli(&cmd_config.cli_cmd, &cmd_config.cli_args, cmd_path)
                 .map(|_| true)
                 .map_err(|e| format!("CLI command error: {}", e))
         }
@@ -315,5 +335,97 @@ fn execute_lua_command(
             error!("Lua command {} failed: {}", cmd_config.id, e);
             Err(e.to_string())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    const KNOWN_TYPES: &[&str] = &["lua", "ahk", "cli", "voice", "terminate", "stop_chaining"];
+
+    fn bundled_commands_dir() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/commands")
+    }
+
+    // Every bundled command pack must load: the loader only reads command.toml
+    // and silently skips anything it can't parse.
+    #[test]
+    fn bundled_command_packs_all_load() {
+        let mut ids = HashSet::new();
+        let mut packs = 0;
+
+        for entry in fs::read_dir(bundled_commands_dir()).unwrap().flatten() {
+            let dir = entry.path();
+            if !dir.is_dir() {
+                continue;
+            }
+            let name = dir.file_name().unwrap().to_string_lossy().to_string();
+
+            assert!(!dir.join("command.yaml").exists(), "{name}: old command.yaml is not loaded, use command.toml");
+
+            let content = fs::read_to_string(dir.join("command.toml"))
+                .unwrap_or_else(|e| panic!("{name}: no command.toml: {e}"));
+            let list: JCommandsList = toml::from_str(&content)
+                .unwrap_or_else(|e| panic!("{name}: command.toml does not parse: {e}"));
+            assert!(!list.commands.is_empty(), "{name}: no commands");
+            packs += 1;
+
+            for cmd in &list.commands {
+                let id = &cmd.id;
+                assert!(ids.insert(id.clone()), "{name}: duplicate command id {id}");
+                assert!(KNOWN_TYPES.contains(&cmd.cmd_type.as_str()), "{name}/{id}: unknown type {}", cmd.cmd_type);
+                assert!(!cmd.get_all_phrases().is_empty(), "{name}/{id}: no phrases");
+
+                match cmd.cmd_type.as_str() {
+                    "lua" => {
+                        let script = if cmd.script.is_empty() { "script.lua" } else { &cmd.script };
+                        assert!(dir.join(script).is_file(), "{name}/{id}: missing {script}");
+                    }
+                    "ahk" => {
+                        assert!(dir.join(&cmd.exe_path).is_file(), "{name}/{id}: missing {}", cmd.exe_path);
+                    }
+                    "cli" => {
+                        assert!(!cmd.cli_cmd.is_empty(), "{name}/{id}: empty cli_cmd");
+                        // helper scripts run with the pack folder as working dir
+                        if let Some(pos) = cmd.cli_args.iter().position(|a| a.eq_ignore_ascii_case("-File")) {
+                            let script = &cmd.cli_args[pos + 1];
+                            assert!(dir.join(script).is_file(), "{name}/{id}: missing {script}");
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        assert!(packs >= 11, "expected all bundled packs, found {packs}");
+    }
+
+    #[cfg(feature = "lua")]
+    fn run_pack_script(pack: &str, script: &str, phrase: &str, lang: &str, state_dir: &Path) -> lua::CommandResult {
+        let src = bundled_commands_dir().join(pack).join(script);
+        let dst = state_dir.join(script);
+        fs::copy(&src, &dst).unwrap();
+
+        let context = CommandContext {
+            phrase: phrase.to_string(),
+            command_id: "test".to_string(),
+            command_path: state_dir.to_path_buf(),
+            language: lang.to_string(),
+            slots: None,
+        };
+        lua::execute(&dst, context, SandboxLevel::Standard, Duration::from_secs(5)).unwrap()
+    }
+
+    // set_city works without the GLiNER slot model: the city is taken from the phrase
+    #[cfg(feature = "lua")]
+    #[test]
+    fn weather_set_city_from_phrase() {
+        let dir = tempfile::tempdir().unwrap();
+        run_pack_script("weather", "set_city.lua", "установи город казань", "ru", dir.path());
+
+        let state = fs::read_to_string(dir.path().join(".state.json")).unwrap();
+        assert!(state.contains("казань"), "state: {state}");
     }
 }

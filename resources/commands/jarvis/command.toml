@@ -1,0 +1,75 @@
+[[commands]]
+id = "jarvis_restart"
+type = "cli"
+cli_cmd = "powershell"
+cli_args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", "restart.ps1"]
+sounds.ru = ["ok1", "ok2", "ok3"]
+phrases.ru = [
+    "перезагрузись",
+    "перезагрузи себя",
+    "выполни перезагрузку",
+]
+phrases.en = ["restart yourself", "reboot yourself"]
+phrases.ua = ["перезавантажся", "перезавантаж себе"]
+
+
+[[commands]]
+id = "jarvis_insult"
+type = "voice"
+sounds.ru = ["stupid"]
+sounds.ua = ["stupid1", "stupid2"]
+phrases.ru = [
+    "ты дурак",
+    "ты дебил",
+    "ты глупый",
+    "ты тупой",
+]
+phrases.ua = ["ти дурний", "ти тупий"]
+
+
+[[commands]]
+id = "jarvis_thanks"
+type = "voice"
+sounds.ru = ["thanks"]
+phrases.ru = [
+    "спасибо",
+    "молодец",
+    "респект",
+    "ты супер",
+    "отличная работа",
+    "ты крут",
+    "ты большой молодец",
+    "ты реально крут",
+    "ты афигенный",
+    "классная шутка",
+    "очень смешно",
+    "ты меня рассмешил",
+    "веселая шутка",
+    "смешной анекдот",
+    "это было весело",
+    "интересная шутка",
+]
+phrases.en = ["thank you", "thanks", "good job", "well done"]
+phrases.ua = ["дякую", "молодець", "чудова робота"]
+
+
+[[commands]]
+id = "jarvis_joke"
+type = "voice"
+sounds.ru = ["joke1", "joke2", "joke3", "joke4", "joke5"]
+phrases.ru = [
+    "расскажи анекдот",
+    "рассмеши",
+    "пошути",
+    "шутка",
+    "расскажи шутку",
+    "развесели меня",
+    "что нибудь смешное",
+    "подними мне настроение",
+    "мне скучно",
+    "хочу шутку",
+    "хочу анекдот",
+    "расскажи что нибудь смешное",
+    "расскажи смешное что нибудь",
+    "хочу посмеяться",
+]

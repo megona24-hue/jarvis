@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
   # Also run on PRs that change this workflow, so changes to it get tested.
   pull_request:
-    paths: [.github/workflows/windows-build.yml]
+    paths: [.github/workflows/windows-build.yml, "resources/commands/**"]
 
 concurrency:
   group: windows-build-${{ github.ref }}
@@ -83,7 +83,21 @@ jobs:
           $out
           "jarvis-cli exit code: $code"
           if ($code -ne 0) { throw "jarvis-cli failed (exit code $code)" }
-          if ($out -notmatch 'id: counter') { throw "bundled 'counter' command was not loaded" }
+          # one command from every bundled pack must be listed
+          foreach ($id in "browser_open","calculator_open","counter","jarvis_joke","steam_open","stop_listening","terminate","test_greet_name","volume_mute","weather","windows_lock") {
+            if ($out -notmatch "id: $id\b") { throw "bundled command '$id' was not loaded" }
+          }
+
+      - name: Check the commands' PowerShell scripts parse
+        shell: pwsh
+        run: |
+          $bad = 0
+          foreach ($f in Get-ChildItem resources\commands -Recurse -Filter *.ps1) {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors) | Out-Null
+            foreach ($e in $errors) { "$($f.FullName): $($e.Message)"; $bad++ }
+          }
+          if ($bad) { throw "$bad PowerShell parse error(s)" }
 
       - uses: actions/upload-artifact@v4
         with:

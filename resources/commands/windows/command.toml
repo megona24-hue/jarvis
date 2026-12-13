@@ -1,0 +1,165 @@
+[[commands]]
+id = "windows_minimize_all"
+type = "cli"
+cli_cmd = "powershell"
+cli_args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", "minimize_all.ps1"]
+sounds.ru = ["ok1", "ok2", "ok3"]
+phrases.ru = [
+    "сверни все окна",
+    "сверни окна",
+]
+phrases.en = [
+    "minimize all windows",
+    "minimize windows",
+]
+phrases.ua = [
+    "згорни всі вікна",
+    "згорни вікна",
+]
+
+
+[[commands]]
+id = "windows_empty_trash"
+type = "cli"
+cli_cmd = "powershell"
+cli_args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", "empty_trash.ps1"]
+sounds.ru = ["ok1", "ok2", "ok3"]
+phrases.ru = [
+    "очисти корзину",
+    "почисти корзину",
+    "очистка корзины",
+]
+phrases.en = [
+    "empty recycle bin",
+    "empty trash",
+]
+phrases.ua = [
+    "очисти кошик",
+]
+
+
+[[commands]]
+id = "windows_task_manager"
+type = "cli"
+cli_cmd = "start"
+cli_args = ["taskmgr"]
+sounds.ru = ["ok1", "ok2", "ok3"]
+phrases.ru = [
+    "запусти диспетчер задач",
+    "открой диспетчер задач",
+    "диспетчер задач",
+]
+phrases.en = ["open task manager", "task manager"]
+phrases.ua = ["відкрий диспетчер завдань", "диспетчер завдань"]
+
+
+[[commands]]
+id = "windows_lock"
+type = "cli"
+cli_cmd = "rundll32.exe"
+cli_args = ["user32.dll,LockWorkStation"]
+sounds.ru = ["ok1", "ok2", "ok3", "ok4"]
+phrases.ru = [
+    "заблокируй компьютер",
+    "заблокируй комп",
+]
+phrases.en = ["lock the computer", "lock computer"]
+phrases.ua = ["заблокуй комп'ютер"]
+
+
+[[commands]]
+id = "windows_screenshot"
+type = "cli"
+cli_cmd = "powershell"
+cli_args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", "keys.ps1", "2C"]
+sounds.ru = ["ok1", "ok2", "ok3"]
+phrases.ru = [
+    "сделай скриншот",
+    "сделай снимок экрана",
+    "сними экран",
+]
+phrases.en = [
+    "take a screenshot",
+    "screenshot",
+]
+phrases.ua = [
+    "зроби скріншот",
+    "зроби знімок екрана",
+]
+
+
+[[commands]]
+id = "windows_sleep"
+type = "cli"
+cli_cmd = "powershell"
+cli_args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", "sleep.ps1"]
+sounds.ru = ["ok1", "ok2", "ok3", "ok4"]
+phrases.ru = [
+    "спящий режим",
+    "ждущий режим",
+    "иди поспи",
+]
+phrases.en = [
+    "sleep mode",
+    "go to sleep",
+]
+phrases.ua = [
+    "режим сну",
+    "сплячий режим",
+]
+
+
+[[commands]]
+id = "windows_clipboard"
+type = "cli"
+cli_cmd = "powershell"
+cli_args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", "keys.ps1", "5B", "56"]
+sounds.ru = ["ok1", "ok2", "ok3"]
+phrases.ru = [
+    "открой буфер обмена",
+    "покажи буфер обмена",
+    "запусти буфер обмена",
+    "буфер обмена",
+]
+phrases.en = [
+    "open clipboard",
+    "show clipboard",
+    "clipboard history",
+]
+phrases.ua = [
+    "відкрий буфер обміну",
+    "буфер обміну",
+]
+
+
+[[commands]]
+id = "windows_switch_layout"
+type = "cli"
+cli_cmd = "powershell"
+cli_args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", "keys.ps1", "10", "12"]
+sounds.ru = ["ok1", "ok2", "ok3"]
+phrases.ru = [
+    "смени раскладку",
+    "поменяй раскладку",
+    "смени язык",
+    "поменяй язык",
+    "переключи на русский",
+    "переключи на английский",
+    "смени раскладку на русскую",
+    "поменяй раскладку на русскую",
+    "поменяй раскладку на английскую",
+    "смени раскладку на английскую",
+    "смени язык на русский",
+    "поменяй язык на русский",
+    "смени язык на английский",
+    "поменяй язык на английский",
+]
+phrases.en = [
+    "switch keyboard layout",
+    "change language",
+    "switch language",
+]
+phrases.ua = [
+    "зміни розкладку",
+    "зміни мову",
+]
