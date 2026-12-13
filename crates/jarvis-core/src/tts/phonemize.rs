@@ -30,15 +30,17 @@ fn locate_data_dir(default_dir: &Path) -> Option<PathBuf> {
     None
 }
 
-fn init(data_dir: &Path) -> Result<(), String> {
-    let dir = locate_data_dir(data_dir).ok_or_else(|| {
-        format!(
-            "'{}' not found in {} (set {} to override)",
-            DATA_DIR_NAME,
-            data_dir.display(),
-            DATA_DIR_ENV
-        )
-    })?;
+fn missing_data_error(data_dir: &Path) -> String {
+    format!(
+        "'{}' not found in {} (set {} to override)",
+        DATA_DIR_NAME,
+        data_dir.display(),
+        DATA_DIR_ENV
+    )
+}
+
+// `dir` is the folder that holds espeak-ng-data (from locate_data_dir)
+fn init(dir: &Path) -> Result<(), String> {
     let dir_c = CString::new(dir.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
 
     let rate = unsafe {
@@ -64,10 +66,8 @@ pub fn phonemize(text: &str, voice: &str, data_dir: &Path) -> Result<Vec<String>
     if state.is_none() {
         // a missing data folder can be fixed without a restart, so only
         // remember the outcome once espeak_Initialize has actually run
-        if locate_data_dir(data_dir).is_none() {
-            return Err(init(data_dir).unwrap_err());
-        }
-        *state = Some(init(data_dir));
+        let dir = locate_data_dir(data_dir).ok_or_else(|| missing_data_error(data_dir))?;
+        *state = Some(init(&dir));
     }
     state.as_ref().unwrap().clone()?;
 
