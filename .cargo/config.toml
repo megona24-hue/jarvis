@@ -1,0 +1,4 @@
+[env]
+# CMake-built C dependencies (espeak-ng, for text-to-speech) need a small
+# MSVC shim; see build-support/msvc/. The cmake crate reads this variable.
+CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_msvc = { value = "build-support/msvc/toolchain.cmake", relative = true }

@@ -7,6 +7,7 @@
 //   resources/tts/<lang>/<voice>.onnx.json
 // The first voice (by file name) in a language folder is used.
 
+mod numbers;
 mod phonemize;
 mod piper;
 
@@ -100,15 +101,16 @@ fn voice_for(lang: &str) -> Result<Arc<PiperVoice>, String> {
 /// Turn text into audio with the language's voice. Blocking (runs the model).
 pub fn synthesize(text: &str, lang: &str) -> Result<Speech, String> {
     let voice = voice_for(lang)?;
-    synthesize_with(&voice, text, &tts_dir())
+    synthesize_with(&voice, text, lang, &tts_dir())
 }
 
-pub fn synthesize_with(voice: &PiperVoice, text: &str, espeak_data_dir: &Path) -> Result<Speech, String> {
+/// `lang` is the Jarvis language of the text ("ru", "ua", "en").
+pub fn synthesize_with(voice: &PiperVoice, text: &str, lang: &str, espeak_data_dir: &Path) -> Result<Speech, String> {
     let sample_rate = voice.sample_rate();
     let pause = vec![0.0f32; (SENTENCE_PAUSE_SECS * sample_rate as f32) as usize];
 
     let mut samples = Vec::new();
-    for sentence in to_phonemes(voice, text, espeak_data_dir)? {
+    for sentence in to_phonemes(voice, text, lang, espeak_data_dir)? {
         debug!("[tts] phonemes: {}", sentence);
         let mut audio = voice.infer(voice.config.phoneme_ids(&sentence))?;
         normalize(&mut audio);
@@ -122,10 +124,12 @@ pub fn synthesize_with(voice: &PiperVoice, text: &str, espeak_data_dir: &Path) -
 
 // espeak voices: IPA from espeak-ng. Text voices: the characters themselves
 // (NFD, so "й" is "и" + breve), one entry per sentence either way.
-fn to_phonemes(voice: &PiperVoice, text: &str, espeak_data_dir: &Path) -> Result<Vec<String>, String> {
+fn to_phonemes(voice: &PiperVoice, text: &str, lang: &str, espeak_data_dir: &Path) -> Result<Vec<String>, String> {
     if voice.config.is_text() {
         use unicode_normalization::UnicodeNormalization;
-        Ok(phonemize::split_sentences(text).iter().map(|s| s.nfd().collect()).collect())
+        // text voices can't read digits: spell numbers out first
+        let text = if lang == "ua" { numbers::expand_uk(text) } else { text.to_string() };
+        Ok(phonemize::split_sentences(&text).iter().map(|s| s.nfd().collect()).collect())
     } else {
         phonemize::phonemize(text, voice.espeak_voice(), espeak_data_dir)
     }
@@ -278,16 +282,19 @@ mod tests {
         let mut tested = 0;
         for (lang, text) in [
             ("ru", "Привет! Я Джарвис, сейчас десять часов."),
-            ("ua", "Добрий день! Я Джарвіс, ваш помічник."),
+            ("ua", "Добрий день! Я Джарвіс, зараз +15 градусів."),
             ("en", "Hello, I am Jarvis. It is ten o'clock."),
         ] {
             let Some(model) = find_voice_model_in(&dir, lang) else { continue };
             let voice = PiperVoice::load(&model).unwrap();
-            let phonemes = to_phonemes(&voice, text, &dir).unwrap();
+            let phonemes = to_phonemes(&voice, text, lang, &dir).unwrap();
             eprintln!("{}: {:?}", lang, phonemes);
             assert_eq!(phonemes.len(), 2, "{}: expected two sentences", lang);
+            if voice.config.is_text() {
+                assert!(!phonemes.concat().chars().any(|c| c.is_ascii_digit()), "{}: digits left unspoken", lang);
+            }
             assert!(phonemes[1].contains(", ") || phonemes[0].contains(", "), "{}: lost the comma", lang);
-            let speech = synthesize_with(&voice, text, &dir).unwrap();
+            let speech = synthesize_with(&voice, text, lang, &dir).unwrap();
             let secs = speech.duration().as_secs_f32();
             eprintln!("{}: {:.2}s from {}", lang, secs, model.display());
             assert!(secs > 0.5 && secs < 15.0, "{}: unexpected length {}s", lang, secs);
