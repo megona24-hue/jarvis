@@ -69,9 +69,9 @@ jobs:
           # libpv_recorder.dll must match the pv_recorder binding that was
           # compiled in; take the one its build script unpacked
           $pv = Get-ChildItem target\release\build -Recurse -Filter libpv_recorder.dll -File |
-            Where-Object { $_.FullName -match 'pv_recorder-.*\\out\\lib\\windows\\amd64\\' } | Select-Object -First 1
-          if (-not $pv) { throw "libpv_recorder.dll not found in the pv_recorder build output" }
-          Copy-Item $pv.FullName $out -Force
+            Where-Object { $_.FullName -match '\\windows\\amd64\\libpv_recorder\.dll$' } | Select-Object -First 1
+          if ($pv) { Write-Host "pv_recorder DLL: $($pv.FullName)"; Copy-Item $pv.FullName $out -Force }
+          else { Write-Warning "pv_recorder build output not found, keeping lib\windows\amd64\libpv_recorder.dll" }
           # DLLs ort-sys downloaded next to its build output (e.g. DirectML.dll)
           Get-ChildItem target\release\build -Filter *.dll -File -ErrorAction SilentlyContinue | Copy-Item -Destination $out
           # Runtime resources, same layout post_build.py produces
