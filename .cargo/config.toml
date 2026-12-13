@@ -1,0 +1,6 @@
+[env]
+# espeak-ng (built by espeak-rs-sys for text-to-speech) has compat headers that
+# use `#if __has_include_next(<...>)`. MSVC doesn't have that macro and, since
+# Visual Studio 2026, rejects the call (error C7780). Defining it as 0 makes
+# those headers skip the system include, which MSVC doesn't provide anyway.
+CFLAGS_x86_64_pc_windows_msvc = "-D__has_include_next(x)=0"
