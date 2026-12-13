@@ -68,7 +68,7 @@ jobs:
           Copy-Item lib\windows\amd64\*.dll $out
           # libpv_recorder.dll must match the pv_recorder binding that was
           # compiled in; take the one its build script unpacked
-          $pv = Get-ChildItem target\release\build -Recurse -Filter libpv_recorder.dll -File |
+          $pv = Get-ChildItem target -Recurse -Filter libpv_recorder.dll -File -ErrorAction SilentlyContinue |
             Where-Object { $_.FullName -match '\\windows\\amd64\\libpv_recorder\.dll$' } | Select-Object -First 1
           if ($pv) { Write-Host "pv_recorder DLL: $($pv.FullName)"; Copy-Item $pv.FullName $out -Force }
           else { Write-Warning "pv_recorder build output not found, keeping lib\windows\amd64\libpv_recorder.dll" }
@@ -110,13 +110,13 @@ jobs:
             throw "jarvis-app.exe has no Common Controls v6 manifest"
           }
           $env:JARVIS_NO_ERROR_DIALOG = "1"
-          # hide the build tree, so nothing can be loaded from paths that only
-          # exist on this machine (e.g. pv_recorder's OUT_DIR default)
-          $build = Resolve-Path ..\..\target\release\build
-          Rename-Item $build build.hidden
+          # hide pv_recorder's build-output DLL, so the app can't fall back to a
+          # path that only exists on this machine (its OUT_DIR default)
+          $hidden = Get-ChildItem ..\..\target -Recurse -Filter libpv_recorder.dll -File -ErrorAction SilentlyContinue
+          $hidden | ForEach-Object { Rename-Item $_.FullName ($_.Name + ".hidden") }
           $p = Start-Process .\jarvis-app.exe -PassThru
           Start-Sleep -Seconds 8
-          Rename-Item (Join-Path (Split-Path $build) build.hidden) build
+          $hidden | ForEach-Object { Rename-Item ($_.FullName + ".hidden") $_.Name }
           if ($p.HasExited) {
             $code = $p.ExitCode
             Write-Host "jarvis-app exited with code $code"
