@@ -15,5 +15,5 @@ phrases.ru = [
     "пора спать",
     "бай бай",
 ]
-phrases.en = ["shut down", "turn yourself off", "goodbye jarvis"]
+phrases.en = ["shut down", "turn yourself off", "goodbye"]
 phrases.ua = ["вимкнись", "заверши роботу", "на сьогодні досить"]

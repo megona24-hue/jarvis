@@ -15,6 +15,12 @@ if city then
     city = city:gsub("^%s*(.-)%s*$", "%1") -- trim
 end
 
+-- "set city to" / "смени город на" with nothing after: keep the saved city
+local particles = { ["на"] = true, ["to"] = true, ["is"] = true }
+if city and particles[city] then
+    city = nil
+end
+
 if city and city ~= "" then
     -- save to state (shared with weather command)
     jarvis.state.set("city", city)

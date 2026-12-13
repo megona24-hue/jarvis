@@ -428,4 +428,17 @@ mod tests {
         let state = fs::read_to_string(dir.path().join(".state.json")).unwrap();
         assert!(state.contains("казань"), "state: {state}");
     }
+
+    // an incomplete phrase must not overwrite the saved city with "на"/"to"
+    #[cfg(feature = "lua")]
+    #[test]
+    fn weather_set_city_ignores_incomplete_phrase() {
+        let dir = tempfile::tempdir().unwrap();
+        run_pack_script("weather", "set_city.lua", "установи город казань", "ru", dir.path());
+        run_pack_script("weather", "set_city.lua", "смени город на", "ru", dir.path());
+        run_pack_script("weather", "set_city.lua", "set city to", "en", dir.path());
+
+        let state = fs::read_to_string(dir.path().join(".state.json")).unwrap();
+        assert!(state.contains("казань"), "state: {state}");
+    }
 }
