@@ -47,6 +47,15 @@ pub fn init() -> Result<(), ()> {
     Ok(())
 }
 
+/// Drop the retained sample window and any pending detection.
+pub fn reset() {
+    if let Some(instance) = RUSTPOTTER.get() {
+        if let Ok(mut rustpotter) = instance.lock() {
+            rustpotter.reset();
+        }
+    }
+}
+
 pub fn data_callback(frame_buffer: &[i16]) -> Option<i32> {
     let mut lock = RUSTPOTTER.get().unwrap().lock();
     let rustpotter = lock.as_mut().unwrap();

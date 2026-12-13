@@ -65,6 +65,7 @@ fn main_loop(requests_rx: Receiver<AppRequest>, rt: &tokio::runtime::Runtime) ->
                 silence_frames = 0;
                 audio_buffer.clear();
                 stt::reset_wake_recognizer();
+                listener::reset();
                 stt::reset_speech_recognizer();
                 audio_processing::reset();
             };
@@ -102,20 +103,19 @@ fn main_loop(requests_rx: Receiver<AppRequest>, rt: &tokio::runtime::Runtime) ->
 
         // ### GUI REQUESTS (text commands work while muted too)
         if let Ok(request) = requests_rx.try_recv() {
+            // a typed command (e.g. one using jarvis.sleep) or a reload can take a
+            // while and blocks this loop, so a mute pressed meanwhile couldn't
+            // release the mic: release it up front. the unmute branch above
+            // restarts it afterwards if not muted.
+            if mic_active {
+                discard_partial_audio!();
+                if recorder::stop_recording().is_ok() {
+                    mic_active = false;
+                }
+            }
             match request {
                 AppRequest::TextCommand(text) => process_text_command(&text, &rt),
-                AppRequest::ReloadCommands => {
-                    // a reload can take a while and blocks this loop, so a mute
-                    // pressed meanwhile couldn't release the mic: release it up front.
-                    // the unmute branch above restarts it afterwards if not muted.
-                    if mic_active {
-                        discard_partial_audio!();
-                        if recorder::stop_recording().is_ok() {
-                            mic_active = false;
-                        }
-                    }
-                    reload_commands(&rt);
-                }
+                AppRequest::ReloadCommands => reload_commands(&rt),
             }
             continue 'wake_word;
         }

@@ -72,7 +72,8 @@
     }
 
     // keep it on screen until the next mute/unmute click
-    $: if (muteToggled && $lastError) {
+    // reload failures go to the reload notice, not here
+    $: if (muteToggled && $lastError && $lastError !== $lastReloadError) {
         muteError = $lastError
         muteToggled = false
     }
