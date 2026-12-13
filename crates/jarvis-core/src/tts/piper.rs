@@ -73,6 +73,10 @@ impl VoiceConfig {
     pub fn from_json(json: &str) -> Result<Self, String> {
         let config: VoiceConfig =
             serde_json::from_str(json).map_err(|e| format!("bad Piper voice config: {}", e))?;
+        // buffers (pauses, playback) are sized from it, so keep it sane
+        if !(8_000..=96_000).contains(&config.audio.sample_rate) {
+            return Err(format!("unsupported sample_rate {}", config.audio.sample_rate));
+        }
         match config.phoneme_type.as_str() {
             "espeak" if config.espeak.voice.is_empty() => {
                 return Err("espeak voice without espeak.voice".into())
@@ -261,6 +265,14 @@ mod tests {
         .unwrap();
         assert_eq!(c.inference.noise_w, 0.8);
         assert!(c.vowel_clusters.is_empty());
+    }
+
+    #[test]
+    fn absurd_sample_rates_are_rejected() {
+        for bad in ["0", "4000000000"] {
+            let json = CONFIG.replace("22050", bad);
+            assert!(VoiceConfig::from_json(&json).is_err(), "{}", bad);
+        }
     }
 
     #[test]
