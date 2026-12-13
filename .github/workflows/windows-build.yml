@@ -130,8 +130,10 @@ jobs:
               }
             }
             else { Get-ChildItem $env:APPDATA -Recurse -Filter log.txt -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Write-Host "--- $($_.FullName) ---"; Get-Content $_.FullName -Tail 60 } }
-            if ($code -eq -1073741511 -or $code -eq -1073741515) {
-              throw "jarvis-app.exe failed to load (missing entry point or DLL)"
+            # the only accepted early exit: code 1 because the runner has no microphone
+            $micError = (Test-Path $log) -and (Select-String -Path $log -Pattern "pv_recorder_init|Recorder initialization failed" -Quiet)
+            if (-not ($code -eq 1 -and $micError)) {
+              throw "jarvis-app.exe exited unexpectedly with code $code"
             }
           } else {
             Write-Host "jarvis-app is running, stopping it"
