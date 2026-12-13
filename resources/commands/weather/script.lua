@@ -42,7 +42,9 @@ if response.ok then
     -- only speak what looks like a forecast line ("Place: Condition, +5°C"),
     -- not whatever else the server might send back
     local body = response.body:gsub("%s+$", "")
-    local looks_like_forecast = #body <= 160 and not body:find("\n")
+    -- character count (UTF-8 lead bytes), works without the utf8 library
+    local chars = select(2, body:gsub("[^\128-\191]", ""))
+    local looks_like_forecast = chars <= 160 and not body:find("\n")
         and body:match("^[^:]+: .+, [+-]?%d+°[CF]$") ~= nil
     local spoke = false
     if looks_like_forecast and jarvis.audio.can_say(lang) then
