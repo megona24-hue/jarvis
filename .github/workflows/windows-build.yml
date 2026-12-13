@@ -104,8 +104,13 @@ jobs:
             throw "jarvis-app.exe has no Common Controls v6 manifest"
           }
           $env:JARVIS_NO_ERROR_DIALOG = "1"
+          # hide the build tree, so nothing can be loaded from paths that only
+          # exist on this machine (e.g. pv_recorder's OUT_DIR default)
+          $build = Resolve-Path ..\..\target\release\build
+          Rename-Item $build build.hidden
           $p = Start-Process .\jarvis-app.exe -PassThru
           Start-Sleep -Seconds 8
+          Rename-Item (Join-Path (Split-Path $build) build.hidden) build
           if ($p.HasExited) {
             $code = $p.ExitCode
             Write-Host "jarvis-app exited with code $code"
