@@ -39,11 +39,13 @@ if response.ok then
 
     -- read it aloud with the offline voice, if one is installed
     -- (in the forecast's language, even if the setting changed meanwhile)
+    local spoke = false
     if jarvis.audio.can_say(lang) then
         local degrees = (lang == "ru" and " градусов") or (lang == "ua" and " градусів") or " degrees"
         local spoken = response.body:gsub("°[CF]", degrees)
-        jarvis.audio.say_lang(spoken, lang)
-    else
+        spoke = jarvis.audio.say_lang(spoken, lang)
+    end
+    if not spoke then
         jarvis.audio.play_ok()
     end
 else

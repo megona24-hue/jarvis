@@ -25,6 +25,10 @@ use crate::{audio, config, i18n, APP_DIR};
 
 // silence between sentences
 const SENTENCE_PAUSE_SECS: f32 = 0.15;
+// longest text one say() call speaks (longer text is cut, with a warning)
+const MAX_TEXT_CHARS: usize = 600;
+// phrases waiting to be spoken; say() returns false when the queue is full
+const MAX_QUEUED: usize = 8;
 
 pub struct Speech {
     pub samples: Vec<f32>,
@@ -39,7 +43,7 @@ impl Speech {
 
 // lang -> loaded voice
 static VOICES: Lazy<Mutex<HashMap<String, Arc<PiperVoice>>>> = Lazy::new(|| Mutex::new(HashMap::new()));
-static WORKER: OnceCell<Mutex<mpsc::Sender<Job>>> = OnceCell::new();
+static WORKER: OnceCell<Mutex<mpsc::SyncSender<Job>>> = OnceCell::new();
 
 enum Job {
     Say { text: String, lang: String },
@@ -55,7 +59,16 @@ pub fn find_voice_model(lang: &str) -> Option<PathBuf> {
     find_voice_model_in(&tts_dir(), lang)
 }
 
+// A language is a folder name under resources/tts, so it must be a plain
+// code like "ru" or "en": this keeps Lua callers from pointing it elsewhere.
+fn is_lang_code(lang: &str) -> bool {
+    (2..=3).contains(&lang.len()) && lang.bytes().all(|b| b.is_ascii_lowercase())
+}
+
 fn find_voice_model_in(dir: &Path, lang: &str) -> Option<PathBuf> {
+    if !is_lang_code(lang) {
+        return None;
+    }
     let mut models: Vec<PathBuf> = std::fs::read_dir(dir.join(lang))
         .ok()?
         .flatten()
@@ -150,22 +163,35 @@ pub fn say_lang(text: &str, lang: &str) -> bool {
         return false;
     }
     if !is_available(lang) {
-        warn!("[tts] can't say '{}': no voice for '{}'", text, lang);
+        warn!("[tts] can't speak: no voice for '{}'", lang);
         return false;
     }
-    send(Job::Say { text: text.to_string(), lang: lang.to_string() })
+    let text: String = if text.chars().count() > MAX_TEXT_CHARS {
+        warn!("[tts] text is longer than {} characters, speaking only the start", MAX_TEXT_CHARS);
+        text.chars().take(MAX_TEXT_CHARS).collect()
+    } else {
+        text.to_string()
+    };
+    send(Job::Say { text, lang: lang.to_string() })
 }
 
 fn send(job: Job) -> bool {
     let tx = WORKER.get_or_init(|| {
-        let (tx, rx) = mpsc::channel::<Job>();
+        let (tx, rx) = mpsc::sync_channel::<Job>(MAX_QUEUED);
         std::thread::Builder::new()
             .name("jarvis-tts".into())
             .spawn(move || worker(rx))
             .expect("failed to spawn TTS thread");
         Mutex::new(tx)
     });
-    tx.lock().send(job).is_ok()
+    match tx.lock().try_send(job) {
+        Ok(()) => true,
+        Err(mpsc::TrySendError::Full(_)) => {
+            warn!("[tts] {} phrases already waiting, dropping this one", MAX_QUEUED);
+            false
+        }
+        Err(mpsc::TrySendError::Disconnected(_)) => false,
+    }
 }
 
 fn worker(rx: mpsc::Receiver<Job>) {
@@ -180,9 +206,11 @@ fn worker(rx: mpsc::Receiver<Job>) {
                 let started = std::time::Instant::now();
                 match synthesize(&text, &lang) {
                     Ok(speech) if !speech.samples.is_empty() => {
+                        // the text itself only at debug level: it may be private
+                        debug!("[tts] saying: {}", text);
                         info!(
-                            "[tts] '{}' -> {:.1}s of audio in {} ms",
-                            text,
+                            "[tts] {} chars -> {:.1}s of audio in {} ms",
+                            text.chars().count(),
                             speech.duration().as_secs_f32(),
                             started.elapsed().as_millis()
                         );
@@ -192,7 +220,7 @@ fn worker(rx: mpsc::Receiver<Job>) {
                         std::thread::sleep(length);
                     }
                     Ok(_) => {}
-                    Err(e) => warn!("[tts] failed to say '{}': {}", text, e),
+                    Err(e) => warn!("[tts] speech failed: {}", e),
                 }
             }
         }
@@ -214,6 +242,20 @@ mod tests {
         std::fs::write(ru.join("b.onnx.json"), b"{}").unwrap();
         assert_eq!(find_voice_model_in(dir.path(), "ru"), Some(ru.join("b.onnx")));
         assert_eq!(find_voice_model_in(dir.path(), "en"), None);
+    }
+
+    #[test]
+    fn lang_must_be_a_plain_code() {
+        let dir = tempfile::tempdir().unwrap();
+        let evil = dir.path().join("x");
+        std::fs::create_dir_all(&evil).unwrap();
+        std::fs::write(evil.join("v.onnx"), b"").unwrap();
+        std::fs::write(evil.join("v.onnx.json"), b"{}").unwrap();
+        let tts = dir.path().join("tts");
+        std::fs::create_dir_all(&tts).unwrap();
+        assert_eq!(find_voice_model_in(&tts, "../x"), None);
+        assert_eq!(find_voice_model_in(dir.path(), "x"), None); // too short
+        assert!(is_lang_code("ru") && is_lang_code("ua") && !is_lang_code("RU") && !is_lang_code(".."));
     }
 
     #[test]
