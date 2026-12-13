@@ -511,6 +511,8 @@ fn reload_commands(rt: &tokio::runtime::Runtime) {
     let count: usize = cmds.iter().map(|c| c.commands.len()).sum();
     info!("Commands reloaded. Count: {}, List: {:?}", count, commands::list_paths(&cmds));
     jarvis_core::set_commands_list(cmds);
+    // speech queued by the old commands shouldn't play after they're replaced
+    jarvis_core::tts::cancel_pending();
 
     ipc::send(IpcEvent::CommandsReloaded { count });
     ipc::send(IpcEvent::Idle);

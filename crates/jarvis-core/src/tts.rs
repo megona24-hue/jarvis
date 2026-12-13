@@ -46,8 +46,11 @@ impl Speech {
 static VOICES: Lazy<Mutex<HashMap<String, Arc<PiperVoice>>>> = Lazy::new(|| Mutex::new(HashMap::new()));
 static WORKER: OnceCell<Mutex<mpsc::SyncSender<Job>>> = OnceCell::new();
 
+// bumped by cancel_pending(); queued phrases from an older generation are dropped
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 enum Job {
-    Say { text: String, lang: String },
+    Say { text: String, lang: String, generation: u64 },
     Preload { lang: String },
 }
 
@@ -176,7 +179,15 @@ pub fn say_lang(text: &str, lang: &str) -> bool {
     } else {
         text.to_string()
     };
-    send(Job::Say { text, lang: lang.to_string() })
+    let generation = GENERATION.load(std::sync::atomic::Ordering::SeqCst);
+    send(Job::Say { text, lang: lang.to_string(), generation })
+}
+
+/// Drop every phrase still waiting to be spoken (e.g. after the commands
+/// were reloaded, so an old command's text isn't heard after it's gone).
+/// A phrase already playing finishes.
+pub fn cancel_pending() {
+    GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
 
 fn send(job: Job) -> bool {
@@ -206,7 +217,12 @@ fn worker(rx: mpsc::Receiver<Job>) {
                     warn!("[tts] {}", e);
                 }
             }
-            Job::Say { text, lang } => {
+            Job::Say { generation, .. }
+                if generation != GENERATION.load(std::sync::atomic::Ordering::SeqCst) =>
+            {
+                debug!("[tts] dropping a phrase queued before cancel_pending()");
+            }
+            Job::Say { text, lang, .. } => {
                 let started = std::time::Instant::now();
                 match synthesize(&text, &lang) {
                     Ok(speech) if !speech.samples.is_empty() => {
