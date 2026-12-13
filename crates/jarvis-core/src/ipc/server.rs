@@ -123,6 +123,14 @@ async fn handle_client(
 
     let (mut ws_tx, mut ws_rx) = ws_stream.split();
 
+    // tell the new client the current mute state, so its button starts out right
+    if let Ok(json) = serde_json::to_string(&IpcEvent::MuteChanged { muted: crate::is_muted() }) {
+        if ws_tx.send(Message::Text(json.into())).await.is_err() {
+            info!("IPC: Client {} disconnected (send failed)", peer_addr);
+            return;
+        }
+    }
+
     loop {
         tokio::select! {
             // forward events to client

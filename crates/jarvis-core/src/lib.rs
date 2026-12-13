@@ -1,6 +1,7 @@
 use once_cell::sync::{Lazy, OnceCell};
 use parking_lot::RwLock;
-use std::{sync::Arc};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use platform_dirs::AppDirs;
 use std::path::PathBuf;
 
@@ -61,7 +62,31 @@ pub static APP_DIRS: OnceCell<AppDirs> = OnceCell::new();
 pub static APP_CONFIG_DIR: OnceCell<PathBuf> = OnceCell::new();
 pub static APP_LOG_DIR: OnceCell<PathBuf> = OnceCell::new();
 pub static DB: OnceCell<Arc<RwLock<db::structs::Settings>>> = OnceCell::new();
-pub static COMMANDS_LIST: OnceCell<Vec<JCommandsList>> = OnceCell::new();
+// current commands list, swappable at runtime (see `commands_list` / `set_commands_list`)
+pub static COMMANDS_LIST: Lazy<RwLock<Arc<Vec<JCommandsList>>>> =
+    Lazy::new(|| RwLock::new(Arc::new(Vec::new())));
+
+// snapshot of the current commands list (cheap Arc clone, safe to hold across a reload)
+pub fn commands_list() -> Arc<Vec<JCommandsList>> {
+    COMMANDS_LIST.read().clone()
+}
+
+// replace the current commands list (used on startup and on reload)
+pub fn set_commands_list(commands: Vec<JCommandsList>) {
+    *COMMANDS_LIST.write() = Arc::new(commands);
+}
+
+// voice input muted (set from the GUI). lives in core so IPC can report it to new clients.
+static MUTED: AtomicBool = AtomicBool::new(false);
+
+pub fn is_muted() -> bool {
+    MUTED.load(Ordering::SeqCst)
+}
+
+// returns the previous value
+pub fn set_muted(muted: bool) -> bool {
+    MUTED.swap(muted, Ordering::SeqCst)
+}
 
 // re-exports
 pub use commands::JCommandsList;

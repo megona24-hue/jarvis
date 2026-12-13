@@ -44,3 +44,13 @@ pub fn data_callback(frame_buffer: &[i16]) -> Option<i32> {
         WakeWordEngine::Vosk => vosk::data_callback(frame_buffer),
     }
 }
+
+/// Clear the selected wake-word detector's state (e.g. on mute), so audio
+/// heard before a pause can't complete a detection afterwards.
+pub fn reset() {
+    match WAKE_WORD_ENGINE.get() {
+        Some(WakeWordEngine::Rustpotter) => rustpotter::reset(),
+        Some(WakeWordEngine::Vosk) => crate::stt::reset_wake_recognizer(),
+        _ => {}
+    }
+}

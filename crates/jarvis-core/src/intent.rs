@@ -5,10 +5,15 @@ use std::path::PathBuf;
 
 use crate::{commands::{self, JCommandsList, JCommand}, config, models};
 use once_cell::sync::OnceCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::DB;
 
 static BACKEND: OnceCell<String> = OnceCell::new();
+
+// set when a reload fails: the classifier may not match the installed commands,
+// so classification is off (fuzzy lookup only) until a reload succeeds
+static RELOAD_FAILED: AtomicBool = AtomicBool::new(false);
 
 pub async fn init(commands: &Vec<JCommandsList>) -> Result<(), String> {
     if BACKEND.get().is_some() {
@@ -40,7 +45,40 @@ pub async fn init(commands: &Vec<JCommandsList>) -> Result<(), String> {
     Ok(())
 }
 
+// rebuild the classifier's training data from a new commands list.
+// must be called after `init`; the backend itself can't be switched without a restart.
+// on failure, classification is disabled until a later reload succeeds.
+pub async fn reload(commands: &[JCommandsList]) -> Result<(), String> {
+    let result = reload_backend(commands).await;
+    match &result {
+        Ok(()) => RELOAD_FAILED.store(false, Ordering::SeqCst),
+        Err(e) => {
+            warn!("Intent reload failed, using fuzzy matching only until the next successful reload: {}", e);
+            RELOAD_FAILED.store(true, Ordering::SeqCst);
+        }
+    }
+    result
+}
+
+async fn reload_backend(commands: &[JCommandsList]) -> Result<(), String> {
+    match BACKEND.get().map(|s| s.as_str()) {
+        None => Err("Intent backend not initialized".into()),
+        Some("none") => Ok(()),
+        Some("intent-classifier") => {
+            info!("Reloading IntentClassifier training data.");
+            intentclassifier::reload(commands).await
+        }
+        Some(_) => {
+            info!("Reloading EmbeddingClassifier intent vectors.");
+            embeddingclassifier::reload(commands)
+        }
+    }
+}
+
 pub async fn classify(text: &str) -> Option<(String, f64)> {
+    if RELOAD_FAILED.load(Ordering::SeqCst) {
+        return None;
+    }
     match BACKEND.get()?.as_str() {
         "none" => None,
         "intent-classifier" => {
