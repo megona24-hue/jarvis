@@ -41,7 +41,11 @@ if response.ok then
     -- (in the forecast's language, even if the setting changed meanwhile)
     -- only speak what looks like a forecast line ("Place: Condition, +5°C"),
     -- not whatever else the server might send back
-    local body = response.body:gsub("%s+$", "")
+    -- trim trailing whitespace by scanning back (linear, unlike "%s+$")
+    local raw = response.body
+    local last = #raw
+    while last > 0 and raw:find("^%s", last) do last = last - 1 end
+    local body = raw:sub(1, last)
     -- character count (UTF-8 lead bytes), works without the utf8 library
     local chars = select(2, body:gsub("[^\128-\191]", ""))
     local looks_like_forecast = chars <= 160 and not body:find("\n")
