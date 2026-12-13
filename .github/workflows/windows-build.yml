@@ -103,13 +103,21 @@ jobs:
           if (-not $text.Contains("Microsoft.Windows.Common-Controls")) {
             throw "jarvis-app.exe has no Common Controls v6 manifest"
           }
+          $env:JARVIS_NO_ERROR_DIALOG = "1"
           $p = Start-Process .\jarvis-app.exe -PassThru
           Start-Sleep -Seconds 8
           if ($p.HasExited) {
             $code = $p.ExitCode
             Write-Host "jarvis-app exited with code $code"
             $log = Join-Path $env:APPDATA "com.priler.jarvis\log.txt"
-            if (Test-Path $log) { Write-Host "--- $log ---"; Get-Content $log -Tail 60 }
+            if (Test-Path $log) {
+              Write-Host "--- $log ---"; Get-Content $log -Tail 60
+              # a runner has no microphone, so a recorder error is expected,
+              # but a native library that can't be loaded is a packaging bug
+              if (Select-String -Path $log -Pattern "LoadLibraryExW failed|dynamic library" -Quiet) {
+                throw "jarvis-app could not load a bundled native library"
+              }
+            }
             else { Get-ChildItem $env:APPDATA -Recurse -Filter log.txt -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Write-Host "--- $($_.FullName) ---"; Get-Content $_.FullName -Tail 60 } }
             if ($code -eq -1073741511 -or $code -eq -1073741515) {
               throw "jarvis-app.exe failed to load (missing entry point or DLL)"

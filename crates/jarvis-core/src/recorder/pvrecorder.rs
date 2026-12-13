@@ -5,13 +5,41 @@ use std::sync::atomic::{AtomicBool, Ordering};
 static RECORDER: OnceCell<PvRecorder> = OnceCell::new();
 static IS_RECORDING: AtomicBool = AtomicBool::new(false);
 
+// pv_recorder's default library path is its build directory (OUT_DIR), which
+// only exists on the machine that compiled it. Prefer the copy shipped next to
+// the executable (the release folder), then lib/windows/amd64 etc. under the
+// app dir; fall back to the crate default for `cargo run`.
+fn library_path() -> Option<std::path::PathBuf> {
+    let name = if cfg!(windows) {
+        "libpv_recorder.dll"
+    } else if cfg!(target_os = "macos") {
+        "libpv_recorder.dylib"
+    } else {
+        "libpv_recorder.so"
+    };
+    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let candidates = [
+        exe_dir.join(name),
+        crate::APP_DIR.join(name),
+        crate::APP_DIR.join("lib").join("windows").join("amd64").join(name),
+    ];
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+fn with_library(builder: PvRecorderBuilder) -> PvRecorderBuilder {
+    match library_path() {
+        Some(path) => builder.library_path(&path),
+        None => builder,
+    }
+}
+
 pub fn init_microphone(device_index: i32, frame_length: u32) -> bool {
     if RECORDER.get().is_some() {
         return true; // already initialized
     }
     
     // initialize
-    let pv_recorder = PvRecorderBuilder::new(frame_length as i32)
+    let pv_recorder = with_library(PvRecorderBuilder::new(frame_length as i32))
         .device_index(device_index)
         // .frame_length(frame_length as i32)
         .init();
@@ -103,7 +131,7 @@ pub fn stop_recording() -> Result<(), ()> {
 }
 
 pub fn list_audio_devices() -> Vec<String> {
-    let audio_devices = PvRecorderBuilder::default().get_available_devices();
+    let audio_devices = with_library(PvRecorderBuilder::default()).get_available_devices();
     match audio_devices {
         Ok(audio_devices) => audio_devices,
         Err(err) => {
