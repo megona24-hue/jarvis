@@ -20,6 +20,11 @@ parking_lot.workspace = true
 
 tokio = { version = "1", features = ["rt-multi-thread"] }
 
+[build-dependencies]
+# Common Controls v6 manifest: muda (tray menu) imports TaskDialogIndirect,
+# which only comctl32 v6 exports; without it the exe fails to start.
+embed-manifest = "1.5"
+
 [target.'cfg(windows)'.dependencies.winit]
 version = "0.30"
 features = []

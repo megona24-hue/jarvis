@@ -51,5 +51,8 @@ ort = { version = "=2.0.0-rc.11" }
 ndarray = "0.17"
 tokenizers = { version = "0.22", default-features = false }
 regex = "1"
+# compile-espeak-intonations also builds espeak-ng-data (the dictionaries)
+unicode-normalization = "0.1"
+espeak-rs-sys = { version = "0.2.0", features = ["compile-espeak-intonations"] }
 sys-locale = "0.3"
 

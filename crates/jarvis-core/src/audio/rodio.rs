@@ -63,3 +63,11 @@ pub fn play_sound(filename: &PathBuf, sleep: bool) {
         SINK.get().unwrap().sleep_until_end();
     }
 }
+
+// play mono samples from memory (non-blocking)
+pub fn play_samples(samples: Vec<f32>, sample_rate: u32) {
+    match SINK.get() {
+        Some(sink) => sink.append(rodio::buffer::SamplesBuffer::new(1, sample_rate, samples)),
+        None => warn!("Rodio sink not initialized"),
+    }
+}

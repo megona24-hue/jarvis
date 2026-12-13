@@ -176,7 +176,17 @@ for tdir in TARGET_DIRS:
                     print("[=] Up to date: ", src, "->", target_name)
 
             elif os.path.isfile(full_target_file_path):
-                if force_overwrite:
+                # native libraries must match the code that was just built, so
+                # a stale .dll/.so/.dylib is always replaced
+                is_native_lib = src_path.lower().endswith((".dll", ".so", ".dylib"))
+                if is_native_lib and not filecmp.cmp(src_path, full_target_file_path, shallow=False):
+                    # copy next to the target, then swap, so an interrupted
+                    # copy never leaves the old library missing or truncated
+                    tmp_path = full_target_file_path + ".tmp"
+                    shutil.copy(src_path, tmp_path)
+                    os.replace(tmp_path, full_target_file_path)
+                    print("[~] Native library updated: ", src, "->", target_name)
+                elif force_overwrite:
                     os.remove(full_target_file_path)
                     shutil.copy(src_path, full_target_file_path)
                     print("[+] File overwritten: ", src, "->", target_name)

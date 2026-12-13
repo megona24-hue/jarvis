@@ -519,7 +519,36 @@ fn reload_commands(rt: &tokio::runtime::Runtime) {
 
 pub fn close(code: i32) {
     info!("Closing application.");
+    if code != 0 && std::env::var_os("JARVIS_NO_ERROR_DIALOG").is_none() {
+        show_startup_error();
+    }
     voices::play_goodbye();
     ipc::send(IpcEvent::Stopping);
     std::process::exit(code);
 }
+// jarvis-app has no console window, so a failed start would otherwise look
+// like "nothing happens". Tell the user where the log is.
+#[cfg(windows)]
+fn show_startup_error() {
+    use std::os::windows::ffi::OsStrExt;
+    use winapi::um::winuser::{MessageBoxW, MB_ICONERROR, MB_OK};
+
+    let log = jarvis_core::APP_LOG_DIR
+        .get()
+        .map(|d| d.join(config::LOG_FILE_NAME).display().to_string())
+        .unwrap_or_else(|| config::LOG_FILE_NAME.to_string());
+    let text = format!(
+        "Jarvis не смог запуститься.\nJarvis failed to start.\n\nПодробности / details:\n{}",
+        log
+    );
+    let wide = |s: &str| -> Vec<u16> {
+        std::ffi::OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    };
+    let (text, title) = (wide(&text), wide("Jarvis"));
+    unsafe {
+        MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONERROR);
+    }
+}
+
+#[cfg(not(windows))]
+fn show_startup_error() {}

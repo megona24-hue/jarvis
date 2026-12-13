@@ -9,7 +9,14 @@ on:
   workflow_dispatch:
   # Also run on PRs that change this workflow, so changes to it get tested.
   pull_request:
-    paths: [.github/workflows/windows-build.yml, "resources/commands/**"]
+    paths:
+      - .github/workflows/windows-build.yml
+      - .github/scripts/fetch-tts-voices.sh
+      - .cargo/config.toml
+      - "build-support/**"
+      - "resources/commands/**"
+      - crates/jarvis-core/src/tts.rs
+      - "crates/jarvis-core/src/tts/**"
 
 concurrency:
   group: windows-build-${{ github.ref }}
@@ -59,6 +66,12 @@ jobs:
           Copy-Item target\release\jarvis-app.exe, target\release\jarvis-gui.exe, target\release\jarvis-cli.exe $out
           # Bundled native libraries (Vosk, pv_recorder, MinGW runtime for Vosk)
           Copy-Item lib\windows\amd64\*.dll $out
+          # libpv_recorder.dll must match the pv_recorder binding that was
+          # compiled in; take the one its build script unpacked
+          $pv = Get-ChildItem target -Recurse -Filter libpv_recorder.dll -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\windows\\amd64\\libpv_recorder\.dll$' } | Select-Object -First 1
+          if ($pv) { Write-Host "pv_recorder DLL: $($pv.FullName)"; Copy-Item $pv.FullName $out -Force }
+          else { Write-Warning "pv_recorder build output not found, keeping lib\windows\amd64\libpv_recorder.dll" }
           # DLLs ort-sys downloaded next to its build output (e.g. DirectML.dll)
           Get-ChildItem target\release\build -Filter *.dll -File -ErrorAction SilentlyContinue | Copy-Item -Destination $out
           # Runtime resources, same layout post_build.py produces
@@ -70,6 +83,62 @@ jobs:
           New-Item -ItemType Directory -Force "$out\lib" | Out-Null
           Copy-Item -Recurse lib\common "$out\lib\common"
           Get-ChildItem $out | Format-Table Name, Length
+
+      # Offline text-to-speech: Piper voices (ru, ua, en) + espeak-ng-data
+      - uses: actions/cache@v4
+        with:
+          path: tts-cache
+          key: tts-voices-${{ hashFiles('.github/scripts/fetch-tts-voices.sh') }}
+      - name: Add text-to-speech voices
+        shell: bash
+        run: |
+          .github/scripts/fetch-tts-voices.sh tts-cache target/release
+          mkdir -p dist/jarvis/resources/tts
+          cp -r tts-cache/. dist/jarvis/resources/tts/
+
+      # jarvis-app.exe must carry a Common Controls v6 manifest, or Windows
+      # refuses to start it ("entry point TaskDialogIndirect not found").
+      # Then start it for a few seconds: a loader failure exits at once with
+      # STATUS_ENTRYPOINT_NOT_FOUND / STATUS_DLL_NOT_FOUND.
+      - name: Tray app starts
+        shell: pwsh
+        working-directory: dist\jarvis
+        run: |
+          $bytes = [IO.File]::ReadAllBytes("$PWD\jarvis-app.exe")
+          $text = [Text.Encoding]::ASCII.GetString($bytes)
+          if (-not $text.Contains("Microsoft.Windows.Common-Controls")) {
+            throw "jarvis-app.exe has no Common Controls v6 manifest"
+          }
+          $env:JARVIS_NO_ERROR_DIALOG = "1"
+          # hide pv_recorder's build-output DLL, so the app can't fall back to a
+          # path that only exists on this machine (its OUT_DIR default)
+          $hidden = Get-ChildItem ..\..\target -Recurse -Filter libpv_recorder.dll -File -ErrorAction SilentlyContinue
+          $hidden | ForEach-Object { Rename-Item $_.FullName ($_.Name + ".hidden") }
+          $p = Start-Process .\jarvis-app.exe -PassThru
+          Start-Sleep -Seconds 8
+          $hidden | ForEach-Object { Rename-Item ($_.FullName + ".hidden") $_.Name }
+          if ($p.HasExited) {
+            $code = $p.ExitCode
+            Write-Host "jarvis-app exited with code $code"
+            $log = Join-Path $env:APPDATA "com.priler.jarvis\log.txt"
+            if (Test-Path $log) {
+              Write-Host "--- $log ---"; Get-Content $log -Tail 60
+              # a runner has no microphone, so a recorder error is expected,
+              # but a native library that can't be loaded is a packaging bug
+              if (Select-String -Path $log -Pattern "LoadLibraryExW failed|GetProcAddress failed|dynamic library|function symbol" -Quiet) {
+                throw "jarvis-app could not load a bundled native library"
+              }
+            }
+            else { Get-ChildItem $env:APPDATA -Recurse -Filter log.txt -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Write-Host "--- $($_.FullName) ---"; Get-Content $_.FullName -Tail 60 } }
+            # the only accepted early exit: code 1 because the runner has no microphone
+            $micError = (Test-Path $log) -and (Select-String -Path $log -Pattern "pv_recorder_init|Recorder initialization failed" -Quiet)
+            if (-not ($code -eq 1 -and $micError)) {
+              throw "jarvis-app.exe exited unexpectedly with code $code"
+            }
+          } else {
+            Write-Host "jarvis-app is running, stopping it"
+            Stop-Process -Id $p.Id -Force
+          }
 
       # Smoke test: start the CLI from the packaged folder, list the loaded
       # commands and exit. Catches missing DLLs/resources and startup crashes.
@@ -87,6 +156,30 @@ jobs:
           foreach ($id in "browser_open","calculator_open","counter","jarvis_joke","steam_open","stop_listening","terminate","test_greet_name","volume_mute","weather","windows_lock") {
             if ($out -notmatch "id: $id\b") { throw "bundled command '$id' was not loaded" }
           }
+
+      # Speak a phrase in every bundled language into a WAV file.
+      - name: Text-to-speech smoke test
+        shell: pwsh
+        working-directory: dist\jarvis
+        timeout-minutes: 10
+        run: |
+          $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+          $script = "wav ru tts_ru.wav Привет! Я Джарвис, слушаю вас.`nwav ua tts_ua.wav Добрий день! Я Джарвіс, зараз +15 градусів.`nwav en tts_en.wav Hello, I am Jarvis.`nexit`n"
+          $out = $script | .\jarvis-cli.exe 2>&1 | Out-String
+          $out
+          foreach ($l in "ru","ua","en") {
+            $f = "tts_$l.wav"
+            if (-not (Test-Path $f) -or (Get-Item $f).Length -lt 20000) { throw "no speech produced for '$l'" }
+            "$f : $((Get-Item $f).Length) bytes"
+          }
+          New-Item -ItemType Directory -Force ..\tts-samples | Out-Null
+          Move-Item tts_*.wav ..\tts-samples\
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tts-samples
+          path: dist/tts-samples
+          retention-days: 30
 
       - name: Check the commands' PowerShell scripts parse
         shell: pwsh

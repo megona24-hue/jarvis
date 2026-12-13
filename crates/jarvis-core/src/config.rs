@@ -75,6 +75,7 @@ pub const DEFAULT_VAD_BACKEND: &str = "energy";
 pub const DEFAULT_VOICE: &str = "jarvis-remaster";
 pub const SOUND_PATH: &str = "resources/sound"; // extended from SOUND_DIR (resources/sound)
 pub const VOICES_PATH: &str = "voices"; // extended from SOUND_PATH (resources/sound)
+pub const TTS_PATH: &str = "resources/tts"; // Piper voices + espeak-ng-data (see tts.rs)
 
 pub const BUNDLE_IDENTIFIER: &str = "com.priler.jarvis";
 pub const DB_FILE_NAME: &str = "app.db";

@@ -26,7 +26,8 @@ end
 -- wttr.in knows "ru" and "uk", not "ua"
 local wttr_lang = lang == "ua" and "uk" or lang
 
-local url = "https://wttr.in/" .. urlencode(city) .. "?format=3&lang=" .. wttr_lang
+-- "Москва: Ясно, +5°C" (place, condition, temperature; no emoji so it can be read aloud)
+local url = "https://wttr.in/" .. urlencode(city) .. "?format=%l:+%C,+%t&lang=" .. wttr_lang
 
 local response = jarvis.http.get(url)
 
@@ -36,7 +37,28 @@ if response.ok then
     local title = (lang == "ru" and "Погода") or (lang == "ua" and "Погода") or "Weather"
     jarvis.system.notify(title, response.body)
 
-    jarvis.audio.play_ok()
+    -- read it aloud with the offline voice, if one is installed
+    -- (in the forecast's language, even if the setting changed meanwhile)
+    -- only speak what looks like a forecast line ("Place: Condition, +5°C"),
+    -- not whatever else the server might send back
+    -- trim trailing whitespace by scanning back (linear, unlike "%s+$")
+    local raw = response.body
+    local last = #raw
+    while last > 0 and raw:find("^%s", last) do last = last - 1 end
+    local body = raw:sub(1, last)
+    -- character count (UTF-8 lead bytes), works without the utf8 library
+    local chars = select(2, body:gsub("[^\128-\191]", ""))
+    local looks_like_forecast = chars <= 160 and not body:find("\n")
+        and body:match("^[^:]+: .+, [+-]?%d+°[CF]$") ~= nil
+    local spoke = false
+    if looks_like_forecast and jarvis.audio.can_say(lang) then
+        local degrees = (lang == "ru" and " градусов") or (lang == "ua" and " градусів") or " degrees"
+        local spoken = body:gsub("°[CF]", degrees)
+        spoke = jarvis.audio.say_lang(spoken, lang)
+    end
+    if not spoke then
+        jarvis.audio.play_ok()
+    end
 else
     jarvis.log("error", "Failed to fetch weather: " .. (response.error or ("HTTP " .. tostring(response.status))))
     jarvis.audio.play_error()

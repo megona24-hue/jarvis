@@ -8,8 +8,8 @@ use std::sync::Mutex;
 // };
 
 use kira::{
-    AudioManager, AudioManagerSettings, DefaultBackend,
-    sound::static_sound::StaticSoundData,
+    AudioManager, AudioManagerSettings, DefaultBackend, Frame,
+    sound::static_sound::{StaticSoundData, StaticSoundSettings},
 };
 
 static MANAGER: OnceCell<Mutex<AudioManager>> = OnceCell::new();
@@ -58,5 +58,25 @@ pub fn play_sound(filename: &PathBuf) {
         Err(err) => {
             warn!("Cannot find sound file: {} (err: {})", filename.display(), err);
         }
+    }
+}
+// play mono samples from memory (non-blocking)
+pub fn play_samples(samples: Vec<f32>, sample_rate: u32) {
+    let sound_data = StaticSoundData {
+        sample_rate,
+        frames: samples.into_iter().map(Frame::from_mono).collect(),
+        settings: StaticSoundSettings::default(),
+        slice: None,
+    };
+
+    match MANAGER.get() {
+        Some(manager) => {
+            if let Ok(mut audio_manager) = manager.lock() {
+                if let Err(e) = audio_manager.play(sound_data) {
+                    warn!("Failed to play samples: {}", e);
+                }
+            }
+        }
+        None => warn!("Audio manager not initialized"),
     }
 }
