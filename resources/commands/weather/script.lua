@@ -39,10 +39,15 @@ if response.ok then
 
     -- read it aloud with the offline voice, if one is installed
     -- (in the forecast's language, even if the setting changed meanwhile)
+    -- only speak what looks like a forecast line ("Place: Condition, +5°C"),
+    -- not whatever else the server might send back
+    local body = response.body:gsub("%s+$", "")
+    local looks_like_forecast = #body <= 160 and not body:find("\n")
+        and body:match("^[^:]+: .+, [+-]?%d+°[CF]$") ~= nil
     local spoke = false
-    if jarvis.audio.can_say(lang) then
+    if looks_like_forecast and jarvis.audio.can_say(lang) then
         local degrees = (lang == "ru" and " градусов") or (lang == "ua" and " градусів") or " degrees"
-        local spoken = response.body:gsub("°[CF]", degrees)
+        local spoken = body:gsub("°[CF]", degrees)
         spoke = jarvis.audio.say_lang(spoken, lang)
     end
     if not spoke then

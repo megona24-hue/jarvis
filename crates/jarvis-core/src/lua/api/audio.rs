@@ -107,7 +107,8 @@ fn can_say(lang: Option<&str>) -> bool {
 
 #[cfg(not(feature = "tts"))]
 fn say(text: &str, _lang: Option<&str>) -> bool {
-    log::warn!("[Lua] jarvis.audio.say: built without text-to-speech, can't say '{}'", text);
+    log::warn!("[Lua] jarvis.audio.say: built without text-to-speech");
+    log::debug!("[Lua] jarvis.audio.say: dropped text '{}'", text);
     false
 }
 
