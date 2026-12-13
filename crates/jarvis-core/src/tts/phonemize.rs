@@ -62,6 +62,11 @@ fn init(data_dir: &Path) -> Result<(), String> {
 pub fn phonemize(text: &str, voice: &str, data_dir: &Path) -> Result<Vec<String>, String> {
     let mut state = ESPEAK.lock();
     if state.is_none() {
+        // a missing data folder can be fixed without a restart, so only
+        // remember the outcome once espeak_Initialize has actually run
+        if locate_data_dir(data_dir).is_none() {
+            return Err(init(data_dir).unwrap_err());
+        }
         *state = Some(init(data_dir));
     }
     state.as_ref().unwrap().clone()?;
@@ -187,6 +192,10 @@ pub(crate) fn split_clauses(sentence: &str) -> Vec<(String, Option<char>)> {
 
     for (i, &c) in chars.iter().enumerate() {
         let mark = match c {
+            // "1,000": a comma between digits is a thousands separator, not a pause
+            ',' if i > 0
+                && chars[i - 1].is_ascii_digit()
+                && chars.get(i + 1).is_some_and(|n| n.is_ascii_digit()) => None,
             ',' | ';' | ':' | '—' | '–' => Some(if c == ';' || c == ':' { c } else { ',' }),
             '.' | '…' => {
                 let decimal = c == '.'
@@ -243,6 +252,10 @@ mod tests {
         );
         assert_eq!(split_clauses("Что?!"), vec![("Что".to_string(), Some('!'))]);
         assert_eq!(split_clauses("без точки"), vec![("без точки".to_string(), None)]);
+        assert_eq!(
+            split_clauses("1,000 users, 3.5 km"),
+            vec![("1,000 users".to_string(), Some(',')), ("3.5 km".to_string(), None)]
+        );
     }
 
     #[test]

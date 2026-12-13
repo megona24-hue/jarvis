@@ -28,7 +28,9 @@ for v in "${voices[@]}"; do
     file="$dest/$lang/$name.$ext"
     if [ ! -s "$file" ]; then
       echo "downloading $name.$ext"
-      curl -fsSL --retry 4 --retry-delay 5 -o "$file" "$base/$path.$ext"
+      # download to a temp file so an interrupted transfer never looks complete
+      curl -fsSL --retry 4 --retry-delay 5 -o "$file.part" "$base/$path.$ext" || { rm -f "$file.part"; exit 1; }
+      mv "$file.part" "$file"
     fi
   done
   curl -fsSL --retry 4 -o "$dest/$lang/MODEL_CARD.txt" "$base/$(dirname "$path")/MODEL_CARD" || true
