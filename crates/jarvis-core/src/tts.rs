@@ -95,7 +95,7 @@ pub fn synthesize_with(voice: &PiperVoice, text: &str, espeak_data_dir: &Path) -
     let pause = vec![0.0f32; (SENTENCE_PAUSE_SECS * sample_rate as f32) as usize];
 
     let mut samples = Vec::new();
-    for sentence in phonemize::phonemize(text, voice.espeak_voice(), espeak_data_dir)? {
+    for sentence in to_phonemes(voice, text, espeak_data_dir)? {
         debug!("[tts] phonemes: {}", sentence);
         let mut audio = voice.infer(voice.config.phoneme_ids(&sentence))?;
         normalize(&mut audio);
@@ -105,6 +105,17 @@ pub fn synthesize_with(voice: &PiperVoice, text: &str, espeak_data_dir: &Path) -
         samples.extend(audio);
     }
     Ok(Speech { samples, sample_rate })
+}
+
+// espeak voices: IPA from espeak-ng. Text voices: the characters themselves
+// (NFD, so "й" is "и" + breve), one entry per sentence either way.
+fn to_phonemes(voice: &PiperVoice, text: &str, espeak_data_dir: &Path) -> Result<Vec<String>, String> {
+    if voice.config.is_text() {
+        use unicode_normalization::UnicodeNormalization;
+        Ok(phonemize::split_sentences(text).iter().map(|s| s.nfd().collect()).collect())
+    } else {
+        phonemize::phonemize(text, voice.espeak_voice(), espeak_data_dir)
+    }
 }
 
 // Scale to a steady peak level, like Piper does, so every sentence is as loud.
@@ -225,12 +236,12 @@ mod tests {
         let mut tested = 0;
         for (lang, text) in [
             ("ru", "Привет! Я Джарвис, сейчас десять часов."),
-            ("ua", "Добрий день, я Джарвіс."),
+            ("ua", "Добрий день! Я Джарвіс, ваш помічник."),
             ("en", "Hello, I am Jarvis. It is ten o'clock."),
         ] {
             let Some(model) = find_voice_model_in(&dir, lang) else { continue };
             let voice = PiperVoice::load(&model).unwrap();
-            let phonemes = phonemize::phonemize(text, voice.espeak_voice(), &dir).unwrap();
+            let phonemes = to_phonemes(&voice, text, &dir).unwrap();
             eprintln!("{}: {:?}", lang, phonemes);
             assert_eq!(phonemes.len(), 2, "{}: expected two sentences", lang);
             assert!(phonemes[1].contains(", ") || phonemes[0].contains(", "), "{}: lost the comma", lang);

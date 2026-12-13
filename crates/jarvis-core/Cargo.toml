@@ -49,6 +49,7 @@ ndarray = { workspace = true, optional = true }
 tokenizers = { workspace = true, optional = true }
 regex = { workspace = true, optional = true }
 espeak-rs-sys = { workspace = true, optional = true }
+unicode-normalization = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 winrt-notification = { workspace = true, optional = true }
@@ -65,4 +66,4 @@ intent = ["intent-classifier", "tokio"]
 lua = ["mlua", "reqwest", "winrt-notification"]
 lua_only = ["lua", "tokio"]
 # offline text-to-speech (Piper voices + espeak-ng, needs CMake and libclang to build)
-tts = ["ort", "ndarray", "espeak-rs-sys"]
+tts = ["ort", "ndarray", "espeak-rs-sys", "unicode-normalization"]

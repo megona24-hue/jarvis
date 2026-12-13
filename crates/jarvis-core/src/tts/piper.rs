@@ -18,6 +18,7 @@ const EOS: &str = "$";
 #[derive(Debug, Clone, Deserialize)]
 pub struct VoiceConfig {
     pub audio: AudioConfig,
+    #[serde(default)]
     pub espeak: EspeakConfig,
     #[serde(default)]
     pub inference: InferenceConfig,
@@ -43,7 +44,7 @@ pub struct AudioConfig {
     pub sample_rate: u32,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct EspeakConfig {
     pub voice: String,
 }
@@ -72,11 +73,17 @@ impl VoiceConfig {
     pub fn from_json(json: &str) -> Result<Self, String> {
         let config: VoiceConfig =
             serde_json::from_str(json).map_err(|e| format!("bad Piper voice config: {}", e))?;
-        if config.phoneme_type != "espeak" {
-            return Err(format!(
-                "phoneme_type '{}' is not supported (only espeak voices are)",
-                config.phoneme_type
-            ));
+        match config.phoneme_type.as_str() {
+            "espeak" if config.espeak.voice.is_empty() => {
+                return Err("espeak voice without espeak.voice".into())
+            }
+            "espeak" | "text" => {}
+            other => {
+                return Err(format!(
+                    "phoneme_type '{}' is not supported (only espeak and text voices are)",
+                    other
+                ))
+            }
         }
         for key in [PAD, BOS, EOS] {
             if !config.phoneme_id_map.contains_key(key) {
@@ -84,6 +91,11 @@ impl VoiceConfig {
             }
         }
         Ok(config)
+    }
+
+    /// Text voices take the (NFD-normalized) characters themselves as phonemes.
+    pub fn is_text(&self) -> bool {
+        self.phoneme_type == "text"
     }
 
     /// Phoneme string (as espeak-ng gives it) -> model input ids:
@@ -117,7 +129,13 @@ impl VoiceConfig {
                 }
             }
             let mut buf = [0u8; 4];
-            match map.get(chars[i].encode_utf8(&mut buf) as &str) {
+            let mut lower = [0u8; 4];
+            // text voices may only know lowercase letters
+            let found = map.get(chars[i].encode_utf8(&mut buf) as &str).or_else(|| {
+                let l = chars[i].to_lowercase().next().unwrap_or(chars[i]);
+                map.get(l.encode_utf8(&mut lower) as &str)
+            });
+            match found {
                 Some(p) => {
                     ids.extend(p);
                     ids.extend(&map[PAD]);
@@ -246,8 +264,20 @@ mod tests {
     }
 
     #[test]
-    fn non_espeak_voices_are_rejected() {
-        let json = CONFIG.replace("\"num_speakers\"", "\"phoneme_type\": \"text\", \"num_speakers\"");
+    fn unknown_phoneme_types_are_rejected() {
+        let json = CONFIG.replace("\"num_speakers\"", "\"phoneme_type\": \"pinyin\", \"num_speakers\"");
         assert!(VoiceConfig::from_json(&json).is_err());
+    }
+
+    #[test]
+    fn text_voices_map_characters() {
+        let c = VoiceConfig::from_json(
+            r#"{"audio":{"sample_rate":22050},"phoneme_type":"text",
+                "phoneme_id_map":{"_":[0],"^":[1],"$":[2],"д":[10],"а":[11]}}"#,
+        )
+        .unwrap();
+        assert!(c.is_text());
+        // uppercase falls back to lowercase
+        assert_eq!(c.phoneme_ids("Да"), vec![1, 0, 10, 0, 11, 0, 2]);
     }
 }

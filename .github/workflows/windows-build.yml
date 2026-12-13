@@ -116,7 +116,7 @@ jobs:
         timeout-minutes: 10
         run: |
           $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-          $script = "wav ru tts_ru.wav Привет! Я Джарвис, слушаю вас.`nwav ua tts_ua.wav Добрий день, я Джарвіс.`nwav en tts_en.wav Hello, I am Jarvis.`nexit`n"
+          $script = "wav ru tts_ru.wav Привет! Я Джарвис, слушаю вас.`nwav ua tts_ua.wav Добрий день! Я Джарвіс, ваш помічник.`nwav en tts_en.wav Hello, I am Jarvis.`nexit`n"
           $out = $script | .\jarvis-cli.exe 2>&1 | Out-String
           $out
           foreach ($l in "ru","ua","en") {
