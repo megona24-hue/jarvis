@@ -125,7 +125,7 @@ jobs:
               Write-Host "--- $log ---"; Get-Content $log -Tail 60
               # a runner has no microphone, so a recorder error is expected,
               # but a native library that can't be loaded is a packaging bug
-              if (Select-String -Path $log -Pattern "LoadLibraryExW failed|dynamic library" -Quiet) {
+              if (Select-String -Path $log -Pattern "LoadLibraryExW failed|GetProcAddress failed|dynamic library|function symbol" -Quiet) {
                 throw "jarvis-app could not load a bundled native library"
               }
             }

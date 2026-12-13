@@ -6,9 +6,10 @@ static RECORDER: OnceCell<PvRecorder> = OnceCell::new();
 static IS_RECORDING: AtomicBool = AtomicBool::new(false);
 
 // pv_recorder's default library path is its build directory (OUT_DIR), which
-// only exists on the machine that compiled it. Prefer the copy shipped next to
-// the executable (the release folder), then lib/windows/amd64 etc. under the
-// app dir; fall back to the crate default for `cargo run`.
+// only exists on the machine that compiled it. Use the copy shipped next to
+// the executable (the release folder, installation-controlled); fall back to
+// the crate default for `cargo run`. Nothing else is searched, so no writable
+// data folder can put a native library in our process.
 fn library_path() -> Option<std::path::PathBuf> {
     let name = if cfg!(windows) {
         "libpv_recorder.dll"
@@ -17,13 +18,8 @@ fn library_path() -> Option<std::path::PathBuf> {
     } else {
         "libpv_recorder.so"
     };
-    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    let candidates = [
-        exe_dir.join(name),
-        crate::APP_DIR.join(name),
-        crate::APP_DIR.join("lib").join("windows").join("amd64").join(name),
-    ];
-    candidates.into_iter().find(|p| p.is_file())
+    let path = std::env::current_exe().ok()?.parent()?.join(name);
+    path.is_file().then_some(path)
 }
 
 fn with_library(builder: PvRecorderBuilder) -> PvRecorderBuilder {
