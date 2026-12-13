@@ -180,8 +180,11 @@ for tdir in TARGET_DIRS:
                 # a stale .dll/.so/.dylib is always replaced
                 is_native_lib = src_path.lower().endswith((".dll", ".so", ".dylib"))
                 if is_native_lib and not filecmp.cmp(src_path, full_target_file_path, shallow=False):
-                    os.remove(full_target_file_path)
-                    shutil.copy(src_path, full_target_file_path)
+                    # copy next to the target, then swap, so an interrupted
+                    # copy never leaves the old library missing or truncated
+                    tmp_path = full_target_file_path + ".tmp"
+                    shutil.copy(src_path, tmp_path)
+                    os.replace(tmp_path, full_target_file_path)
                     print("[~] Native library updated: ", src, "->", target_name)
                 elif force_overwrite:
                     os.remove(full_target_file_path)
