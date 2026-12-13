@@ -95,6 +95,9 @@ fn main() -> Result<(), String> {
         app::close(1); // cannot continue without audio
     }
 
+    // offline text-to-speech: loads the current language's voice in the background
+    jarvis_core::tts::init();
+
     // init wake-word engine
     if let Err(e) = listener::init() {
         error!("Wake-word engine init failed: {}", e);

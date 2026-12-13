@@ -44,6 +44,9 @@ pub mod ipc;
 
 pub mod voices;
 
+#[cfg(feature = "tts")]
+pub mod tts;
+
 pub mod audio_buffer;
 
 #[cfg(feature = "lua")]

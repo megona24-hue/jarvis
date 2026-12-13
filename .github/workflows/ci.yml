@@ -84,4 +84,14 @@ jobs:
           mkdir -p target/debug/build/examples target/debug/build/deps
           echo "$GITHUB_WORKSPACE\\target\\debug\\build" >> "$GITHUB_PATH"
       - run: cargo build --workspace
+      # Real Piper voices for the text-to-speech test (tts::tests::synthesizes_with_installed_voices)
+      - uses: actions/cache@v4
+        with:
+          path: tts-cache
+          key: tts-voices-${{ hashFiles('.github/scripts/fetch-tts-voices.sh') }}
+      - name: Fetch text-to-speech voices
+        shell: bash
+        run: |
+          .github/scripts/fetch-tts-voices.sh tts-cache target/debug
+          echo "JARVIS_TTS_TEST_DIR=$GITHUB_WORKSPACE\\tts-cache" >> "$GITHUB_ENV"
       - run: cargo test --workspace

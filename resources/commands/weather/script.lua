@@ -26,7 +26,8 @@ end
 -- wttr.in knows "ru" and "uk", not "ua"
 local wttr_lang = lang == "ua" and "uk" or lang
 
-local url = "https://wttr.in/" .. urlencode(city) .. "?format=3&lang=" .. wttr_lang
+-- "Москва: Ясно, +5°C" (place, condition, temperature; no emoji so it can be read aloud)
+local url = "https://wttr.in/" .. urlencode(city) .. "?format=%l:+%C,+%t&lang=" .. wttr_lang
 
 local response = jarvis.http.get(url)
 
@@ -36,7 +37,14 @@ if response.ok then
     local title = (lang == "ru" and "Погода") or (lang == "ua" and "Погода") or "Weather"
     jarvis.system.notify(title, response.body)
 
-    jarvis.audio.play_ok()
+    -- read it aloud with the offline voice, if one is installed
+    if jarvis.audio.can_say() then
+        local degrees = (lang == "ru" and " градусов") or (lang == "ua" and " градусів") or " degrees"
+        local spoken = response.body:gsub("°[CF]", degrees)
+        jarvis.audio.say(spoken)
+    else
+        jarvis.audio.play_ok()
+    end
 else
     jarvis.log("error", "Failed to fetch weather: " .. (response.error or ("HTTP " .. tostring(response.status))))
     jarvis.audio.play_error()

@@ -71,7 +71,47 @@ pub fn register(lua: &Lua, jarvis: &Table) -> mlua::Result<()> {
     })?;
     audio.set("play_goodbye", play_goodbye_fn)?;
     
+    // jarvis.audio.say(text) -> bool
+    // speaks text in the current language with the offline TTS voice.
+    // returns false when no voice is installed for that language (see tts.rs).
+    let say_fn = lua.create_function(|_, text: String| Ok(say(&text, None)))?;
+    audio.set("say", say_fn)?;
+
+    // jarvis.audio.say_lang(text, lang) -> bool   (lang: "ru", "ua", "en")
+    let say_lang_fn = lua.create_function(|_, (text, lang): (String, String)| {
+        Ok(say(&text, Some(&lang)))
+    })?;
+    audio.set("say_lang", say_lang_fn)?;
+
+    // jarvis.audio.can_say([lang]) -> bool
+    let can_say_fn = lua.create_function(|_, lang: Option<String>| Ok(can_say(lang.as_deref())))?;
+    audio.set("can_say", can_say_fn)?;
+
     jarvis.set("audio", audio)?;
     
     Ok(())
+}
+#[cfg(feature = "tts")]
+fn say(text: &str, lang: Option<&str>) -> bool {
+    match lang {
+        Some(lang) => crate::tts::say_lang(text, lang),
+        None => crate::tts::say(text),
+    }
+}
+
+#[cfg(feature = "tts")]
+fn can_say(lang: Option<&str>) -> bool {
+    let lang = lang.map(str::to_string).unwrap_or_else(crate::i18n::get_language);
+    crate::tts::is_available(&lang)
+}
+
+#[cfg(not(feature = "tts"))]
+fn say(text: &str, _lang: Option<&str>) -> bool {
+    log::warn!("[Lua] jarvis.audio.say: built without text-to-speech, can't say '{}'", text);
+    false
+}
+
+#[cfg(not(feature = "tts"))]
+fn can_say(_lang: Option<&str>) -> bool {
+    false
 }

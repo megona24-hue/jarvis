@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use jarvis_core::{DB, JCommandsList, commands, config, db, i18n, intent, models};
+use jarvis_core::{DB, JCommandsList, commands, config, db, i18n, intent, models, tts};
 
 fn print_help() {
     println!("
@@ -13,9 +13,58 @@ Commands:
   phrases            - List all training phrases
   hash               - Show commands hash
   settings           - Dump all settings
+  say <text>         - Speak text with the offline voice (current language)
+  wav <lang> <file> <text> - Save speech to a WAV file (lang: ru, ua, en)
   help               - Show this help
   exit               - Exit the CLI
 ");
+}
+
+fn synthesize(lang: &str, text: &str) -> Option<tts::Speech> {
+    let started = std::time::Instant::now();
+    match tts::synthesize(text, lang) {
+        Ok(speech) => {
+            println!(
+                "  {:.1}s of audio at {} Hz, made in {} ms",
+                speech.duration().as_secs_f32(),
+                speech.sample_rate,
+                started.elapsed().as_millis()
+            );
+            Some(speech)
+        }
+        Err(e) => {
+            println!("  ✗ {}", e);
+            None
+        }
+    }
+}
+
+fn say_text(lang: &str, text: &str) {
+    if let Some(speech) = synthesize(lang, text) {
+        let length = speech.duration();
+        jarvis_core::audio::play_samples(speech.samples, speech.sample_rate);
+        std::thread::sleep(length);
+    }
+}
+
+fn save_speech(lang: &str, file: &str, text: &str) {
+    let Some(speech) = synthesize(lang, text) else { return };
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: speech.sample_rate,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let result = hound::WavWriter::create(file, spec).and_then(|mut w| {
+        for s in &speech.samples {
+            w.write_sample((s * i16::MAX as f32) as i16)?;
+        }
+        w.finalize()
+    });
+    match result {
+        Ok(()) => println!("  Saved {}", file),
+        Err(e) => println!("  ✗ Can't write {}: {}", file, e),
+    }
 }
 
 fn list_commands(commands: &[JCommandsList]) {
@@ -195,6 +244,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     println!("  Usage: execute <text>");
                 } else {
                     execute_text(&jarvis_core::commands_list(), arg).await;
+                }
+            }
+            "say" => {
+                if arg.is_empty() {
+                    println!("  Usage: say <text>");
+                } else {
+                    say_text(&i18n::get_language(), arg);
+                }
+            }
+            "wav" => {
+                let mut it = arg.splitn(3, ' ');
+                match (it.next(), it.next(), it.next()) {
+                    (Some(lang), Some(file), Some(text)) if !text.trim().is_empty() => {
+                        save_speech(lang, file, text)
+                    }
+                    _ => println!("  Usage: wav <lang> <file> <text>"),
                 }
             }
             "reload" => {

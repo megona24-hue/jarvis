@@ -74,6 +74,22 @@ pub fn play_sound(filename: &PathBuf) {
     }
 }
 
+// Play mono f32 samples from memory (used by text-to-speech). Non-blocking.
+pub fn play_samples(samples: Vec<f32>, sample_rate: u32) {
+    let audio_type = match AUDIO_TYPE.get() {
+        Some(t) => t,
+        None => {
+            warn!("Audio not initialized, cannot play {} samples", samples.len());
+            return;
+        }
+    };
+
+    match audio_type {
+        AudioType::Rodio => rodio::play_samples(samples, sample_rate),
+        AudioType::Kira => kira::play_samples(samples, sample_rate),
+    }
+}
+
 pub fn get_sound_directory() -> Option<PathBuf> {
     let db = DB.get()?;
 

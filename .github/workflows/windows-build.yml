@@ -9,7 +9,12 @@ on:
   workflow_dispatch:
   # Also run on PRs that change this workflow, so changes to it get tested.
   pull_request:
-    paths: [.github/workflows/windows-build.yml, "resources/commands/**"]
+    paths:
+      - .github/workflows/windows-build.yml
+      - .github/scripts/fetch-tts-voices.sh
+      - "resources/commands/**"
+      - crates/jarvis-core/src/tts.rs
+      - "crates/jarvis-core/src/tts/**"
 
 concurrency:
   group: windows-build-${{ github.ref }}
@@ -71,6 +76,18 @@ jobs:
           Copy-Item -Recurse lib\common "$out\lib\common"
           Get-ChildItem $out | Format-Table Name, Length
 
+      # Offline text-to-speech: Piper voices (ru, ua, en) + espeak-ng-data
+      - uses: actions/cache@v4
+        with:
+          path: tts-cache
+          key: tts-voices-${{ hashFiles('.github/scripts/fetch-tts-voices.sh') }}
+      - name: Add text-to-speech voices
+        shell: bash
+        run: |
+          .github/scripts/fetch-tts-voices.sh tts-cache target/release
+          mkdir -p dist/jarvis/resources/tts
+          cp -r tts-cache/. dist/jarvis/resources/tts/
+
       # Smoke test: start the CLI from the packaged folder, list the loaded
       # commands and exit. Catches missing DLLs/resources and startup crashes.
       - name: Smoke test
@@ -87,6 +104,30 @@ jobs:
           foreach ($id in "browser_open","calculator_open","counter","jarvis_joke","steam_open","stop_listening","terminate","test_greet_name","volume_mute","weather","windows_lock") {
             if ($out -notmatch "id: $id\b") { throw "bundled command '$id' was not loaded" }
           }
+
+      # Speak a phrase in every bundled language into a WAV file.
+      - name: Text-to-speech smoke test
+        shell: pwsh
+        working-directory: dist\jarvis
+        timeout-minutes: 10
+        run: |
+          $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+          $script = "wav ru tts_ru.wav Привет! Я Джарвис, слушаю вас.`nwav ua tts_ua.wav Добрий день, я Джарвіс.`nwav en tts_en.wav Hello, I am Jarvis.`nexit`n"
+          $out = $script | .\jarvis-cli.exe 2>&1 | Out-String
+          $out
+          foreach ($l in "ru","ua","en") {
+            $f = "tts_$l.wav"
+            if (-not (Test-Path $f) -or (Get-Item $f).Length -lt 20000) { throw "no speech produced for '$l'" }
+            "$f : $((Get-Item $f).Length) bytes"
+          }
+          New-Item -ItemType Directory -Force ..\tts-samples | Out-Null
+          Move-Item tts_*.wav ..\tts-samples\
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tts-samples
+          path: dist/tts-samples
+          retention-days: 30
 
       - name: Check the commands' PowerShell scripts parse
         shell: pwsh

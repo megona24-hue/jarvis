@@ -21,6 +21,7 @@ This are the neural networks we are currently using:
  - Speech-To-Text
 	 - [Vosk Speech Recognition Toolkit](https://github.com/alphacep/vosk-api) via [Vosk-rs](https://github.com/Bear-03/vosk-rs)
  - Text-To-Speech
+	 - [Piper](https://github.com/OHF-Voice/piper1-gpl) voices (ONNX) with [espeak-ng](https://github.com/espeak-ng/espeak-ng) phonemes, fully offline. Voices go in `resources/tts/<lang>/` (the Windows build bundles ru, ua and en). Lua scripts speak with `jarvis.audio.say(text)`.
 	 - [~~Silero TTS~~](https://github.com/snakers4/silero-models) *(currently not used)*
 	 - [~~Coqui TTS~~](https://github.com/coqui-ai/TTS) *(currently not used)*
 	 - [~~WinRT~~](https://github.com/ndarilek/tts-rs) *(currently not used)*
